@@ -10,6 +10,7 @@ Order_Validation_App/SFTP_Upload/
 # Secrets / local runtime data (any folder)
 **/data/jira_config.json
 **/data/history.json
+**/data/recent_tools.json
 **/logs/
 venv/
 .venv/

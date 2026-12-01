@@ -396,8 +396,34 @@ def _same_look(a, b, tolerance: int = _MAX_CHANGED_PIXELS) -> bool:
 
     if a.size != b.size:
         return False
-    diff = ImageChops.difference(a, b).point(lambda v: 255 if v > _PIXEL_TOLERANCE else 0)
-    return sum(1 for v in diff.getdata() if v) <= tolerance
+    # The histogram of the difference image counts pixels per grey level, so the changed pixels are
+    # those above the tolerance, without walking every pixel in Python.
+    histogram = ImageChops.difference(a, b).histogram()
+    return sum(histogram[_PIXEL_TOLERANCE + 1:]) <= tolerance
+
+
+class _PageTrial:
+    """A one-page copy of one page, built once, that renders with any given list of operations.
+
+    Rebuilding the document for every trial (serialise the whole PDF, clone it, drop the other
+    pages) dominated the time of this pass, so the copy is made once and only the page's content
+    stream is replaced between renders."""
+
+    def __init__(self, writer: PdfWriter, page_number: int):
+        self._single = PdfWriter(clone_from=PdfReader(io.BytesIO(_whole(writer))))
+        for number in range(len(self._single.pages) - 1, -1, -1):
+            if number != page_number:
+                self._single.remove_page(number)
+        self._page = self._single.pages[0]
+        # Only its operations change between trials, so the stream object is made once.
+        self._content = ContentStream(None, self._single)
+
+    def render(self, operations):
+        self._content.operations = operations
+        self._page.replace_contents(self._content)
+        buffer = io.BytesIO()
+        self._single.write(buffer)
+        return _render(buffer.getvalue(), 0)
 
 
 def _page_bytes(writer: PdfWriter, page_number: int, operations) -> bytes:
@@ -433,12 +459,13 @@ def _safe_subset(
     `already` are removals accepted earlier; they are applied to every render here, so these
     proposals are judged against the page as it now stands."""
     base = {i for ops in (already or []) for i in ops}
-    original = _render(_page_bytes(writer, page_number, [op for i, op in enumerate(operations) if i not in base]), 0)
+    trial = _PageTrial(writer, page_number)
+    original = trial.render([op for i, op in enumerate(operations) if i not in base])
 
     def looks_same(chosen: list[list[int]]) -> bool:
         drop = base | {i for ops in chosen for i in ops}
         trimmed = [op for i, op in enumerate(operations) if i not in drop]
-        return _same_look(original, _render(_page_bytes(writer, page_number, trimmed), 0), tolerance)
+        return _same_look(original, trial.render(trimmed), tolerance)
 
     safe: list[list[int]] = []
 

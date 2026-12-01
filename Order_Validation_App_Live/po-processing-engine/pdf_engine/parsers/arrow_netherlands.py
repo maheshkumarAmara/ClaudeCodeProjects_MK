@@ -15,8 +15,6 @@ text as printed.
 import re
 from pathlib import Path
 
-import pdfplumber
-
 from pdf_engine.extractor import open_pdf
 
 # Column boundaries (x0 ranges) measured from the sample's items table.

@@ -65,3 +65,62 @@
 
 /* The preview box itself (#pdf-preview-container / #pdf-preview-pages) is styled in style.css. */
 .ee-stale { font-size: 0.8rem; font-weight: 500; color: #f6c453; margin-left: 0.5rem; }
+
+/* Google Drive link: an alternative to dropping a file. */
+.ee-or {
+    margin: 1rem 0 0.5rem;
+    font-size: 0.8rem;
+    color: #6f9bb8;
+    text-align: center;
+}
+
+.ee-drive {
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+}
+
+.ee-drive input {
+    flex: 1;
+    min-width: 0;
+    font-family: inherit;
+    font-size: 0.88rem;
+    padding: 7px 10px;
+    background: #12263e;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 9px;
+    color: #dceef8;
+    transition: border-color 0.18s, box-shadow 0.18s;
+}
+
+.ee-drive input:focus {
+    border-color: rgba(9, 132, 227, 0.7);
+    box-shadow: 0 0 0 3px rgba(9, 132, 227, 0.12);
+    outline: none;
+}
+
+.ee-drive input::placeholder { color: #2e5470; font-size: 0.83rem; }
+
+.ee-drive-hint { margin-top: 0.5rem; }
+
+/* Files table: status badges (same look as the PDF Compressor's) and the per-file buttons. */
+.comp-badge {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 12px;
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.comp-badge.queued { background: rgba(255, 255, 255, 0.07); color: #88b8d4; }
+.comp-badge.working { background: rgba(9, 132, 227, 0.18); color: #6cb8f5; }
+.comp-badge.done { background: rgba(85, 214, 160, 0.14); color: #55d6a0; }
+.comp-badge.same { background: rgba(246, 196, 83, 0.14); color: #f6c453; }
+.comp-badge.partial { background: rgba(246, 196, 83, 0.14); color: #f6c453; }
+.comp-badge.error { background: rgba(255, 138, 138, 0.14); color: #ff8a8a; }
+
+.comp-note { display: block; margin-top: 0.25rem; font-size: 0.75rem; color: #6f9bb8; }
+.comp-note.error { color: #ff8a8a; }
+
+.ee-table td.ee-file-actions { white-space: nowrap; }
+.ee-file-actions button { margin-right: 6px; }

@@ -566,19 +566,47 @@ def _draw_order_date(c: canvas.Canvas, page_height: float, fields: dict) -> None
     _draw_text(c, page_height, text, x, top, _fit(text, FONT, size, cover_right - x - 1.0))
 
 
-def _terms_note_on(fields: dict) -> bool:
-    """The additional_terms_note switch: false / no / 0 / off leaves the whole sentence off the PDF.
-    A form without the field, or with any other value, prints it as before."""
-    return str(fields.get("additional_terms_note", "true")).strip().lower() not in {"false", "no", "n", "0", "off"}
+_NOTE_OFF = {"false", "no", "n", "0", "off"}
+_NOTE_ON = {"true", "yes", "y", "1", "on"}
+# The sentence starts at "■Nox" (x 17.3); the quote and date are drawn after "on".
+_TERMS_SENTENCE_X = 17.3
+_TERMS_PREFIX = "Nox accepts all additional terms mentioned on"
+
+
+def _terms_note_text(fields: dict) -> str | None:
+    """The additional_terms_note text: whatever the user typed, "" when they cleared it. None means
+    the template's sentence stays as printed (the field isn't supplied, or still holds the old
+    true / false switch value "true"); the old "false" counts as cleared."""
+    if "additional_terms_note" not in fields:
+        return None
+    note = str(fields.get("additional_terms_note") or "").strip()
+    if note.lower() in _NOTE_ON:
+        return None
+    if note.lower() in _NOTE_OFF:
+        return ""
+    # An untouched note is the sentence the swap below builds from the quote and date, so it keeps
+    # going through that swap and a default run prints exactly what it always did.
+    quote = str(fields.get("quote_number") or "").strip()
+    date = str(fields.get("quote_date") or "").strip()
+    tail = " ".join(part for part in (quote, f"dated {date}" if date else "") if part)
+    if note == f"{_TERMS_PREFIX} {tail}".strip():
+        return None
+    return note
 
 
 def _draw_terms_sentence(c: canvas.Canvas, page_height: float, fields: dict) -> None:
-    """The footer's "... mentioned on <quote> dated <date>": swaps in the form's quote number and
-    quote date. A value the form doesn't have keeps the template's, so a request without
-    either leaves the sentence exactly as printed. With the additional_terms_note switch off the
-    whole sentence (and the full stop printed under it) is covered instead."""
-    if not _terms_note_on(fields):
+    """The footer's "... mentioned on <quote> dated <date>". Without an edited note it swaps in the
+    form's quote number and quote date (a value the form doesn't have keeps the template's). When the
+    note was edited the whole sentence (and the full stop printed under it) is covered and the
+    note is drawn instead; a cleared note leaves it covered and empty."""
+    note = _terms_note_text(fields)
+    if note is not None:
         _cover(c, page_height, *_TERMS_SENTENCE_COVER)
+        if note:
+            drawn = note if note.startswith("■") else "■" + note
+            room = _TERMS_RIGHT - _TERMS_SENTENCE_X - 1.0
+            size = _fit(drawn, FONT, _TERMS_SIZE, room)
+            _draw_text(c, page_height, _clip(drawn, FONT, size, room), _TERMS_SENTENCE_X, _TERMS_TOP, size)
         return
     if "quote_number" not in fields and "quote_date" not in fields:
         return

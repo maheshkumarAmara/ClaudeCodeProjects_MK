@@ -67,6 +67,41 @@ narrating the same content twice — not from reading or writing less.
 
 ## Steps
 
+### Step 0 — Read config.txt FIRST (decides which steps run)
+
+Before anything else, run the config reader that ships with this skill (use
+this skill's own base directory, not a hardcoded path):
+
+```
+python3 -I <this-skill's-directory>/scripts/read_config.py
+```
+
+It prints JSON with the effective settings from `config.txt`. Keep that
+result for the whole run and obey it:
+
+| Setting | `true` | `false` |
+|---------|--------|---------|
+| `POST_JIRA_COMMENT` | Step 6 runs (comment posted on the subtask) | Step 6 is skipped entirely |
+| `POST_SLACK_NOTIFICATION` | Step 7 runs (Slack post) | Step 7 is skipped entirely |
+
+The two switches are independent: any combination is valid (Jira only,
+Slack only, both, or neither). Also take `SLACK_CHANNEL` and `DOC_FOLDER_ID`
+from this output instead of re-reading the file.
+
+- Review steps 1–5 (analysis and Google Doc) always run, whatever the flags say.
+- A commented-out line (starting with `#`) is not active. A missing switch
+  defaults to `true`.
+- If the invocation has "Overrides for this run" (the web page sends one on
+  every run), pass each one as an argument, e.g.
+  `read_config.py POST_JIRA_COMMENT=false SLACK_CHANNEL=it-prodops-qa`.
+  Overrides beat `config.txt` for this run only and never change the file.
+  They can set `POST_JIRA_COMMENT`, `POST_SLACK_NOTIFICATION` and
+  `SLACK_CHANNEL`; ignore any other name.
+- If the output has `warnings`, show them to the user in one line.
+- Say the result in chat in one line before starting, for example:
+  "Config: Jira comment ON, Slack post ON (channel: it-prodops-qa)".
+- For several stories in one request, the same settings apply to every story.
+
 ### Step 1 — Fetch the story
 
 Read the Jira ticket:
@@ -161,7 +196,24 @@ For every Google Doc URL (not a Sheet) found in the subtask description or comme
 - Map each test case found to a TC-ID
 - Note the doc title and link as the source
 
+**Shared multi-story documents.** QA may write ONE doc covering several
+stories (e.g. one doc for a whole epic/release). Never treat the whole doc as
+this story's test cases. Use `list_document_tabs` and `download_doc_tab` to
+read it, then keep only the content that belongs to THIS story's key:
+1. Look for a tab, heading, or table section titled with the story key
+   (e.g. "PRDOPS-1054"), or a "Ticket#"/"Story" column matching it.
+2. If the doc is organised by feature rather than key, match sections to the
+   story by its summary and acceptance criteria, and mark those test cases
+   "(matched by feature name — verify)".
+3. Keep each test case's section/tab as its source, e.g.
+   "Google Doc — [title], section 'PRDOPS-1054'".
+4. If nothing in the doc matches the story, say so explicitly ("No section in
+   [doc title] matched [story key]") instead of reporting no test cases.
+5. Ignore other stories' test cases; do not count them in TC-IDs, coverage
+   or gaps.
+
 For Confluence URLs: use confluence tools to fetch and read the page content.
+Apply the same story-filtering rule if the page covers multiple stories.
 
 **Source D — Image and screenshot attachments**
 Check the subtask for image attachments (screenshots of test cases, test
@@ -418,8 +470,9 @@ If nothing found, state: "No related regression risk identified."
 
 Create the doc inside the folder named by `DOC_FOLDER_ID` in this skill's
 `config.txt` (read that file rather than hardcoding the ID) — pass it as
-`folder_id` to `create_google_doc`. That folder is shared once with the
-team, so every doc created inside it automatically inherits that access;
+`folder_id` to `create_google_doc`. That folder is `claude_outputs/test-case-review`
+in Drive; every /test-case-review output is stored there. It is shared once
+with the team, so every doc created inside it automatically inherits that access;
 this is what lets Step 5 skip the manual per-document sharing step your
 team used to need. If `DOC_FOLDER_ID` is missing or the create call fails
 because the folder no longer exists, fall back to creating the doc in the
@@ -518,10 +571,12 @@ Structure:
 
 ### Step 6 — Add Jira comment on the test case subtask
 
-Read `POST_JIRA_COMMENT` from this skill's `config.txt` first. If it is set
-to `false`, skip this step entirely — do not post a comment — and say so in
-the Step 4/7 summaries (e.g. "💬 Jira comment skipped — disabled in
-config.txt"). Treat it as `true` if the key is missing from the file.
+Use the `POST_JIRA_COMMENT` value from Step 0 (do not guess or re-read it).
+If it is `false`, skip this step entirely — do not post a comment — and say
+so in the chat summary and the Slack message (e.g. "💬 Jira comment skipped —
+POST_JIRA_COMMENT=false in config.txt"). If it is `true`, this step MUST run:
+if the script fails, report the exact error and give the user the comment
+text; never silently skip it.
 
 The `mcp__jira__add_jira_issue_comment` tool only works on a fixed project
 allowlist that excludes PRDOPS (see reference_jira_comment_tool_restrictions
@@ -567,16 +622,37 @@ the account can comment on, not just the allowlisted ones.
    show the user the exact error and the comment body so they can post it
    manually rather than silently skipping.
 
+**Several stories — one comment or one per story**
+- Default (per-story): each story's review has its own coverage numbers, so
+  write a separate body file per story and post it on that story's own
+  subtask, as above.
+- Shared comment: when the user asks for the SAME comment on multiple
+  stories (e.g. one combined review doc for an epic), write one body file and
+  pass all subtask keys to the script in a single quoted argument:
+
+  ```
+  python3 <this-skill's-directory>/scripts/post_jira_comment.py \
+    "PRDOPS-1743,PRDOPS-1744,PRDOPS-1745" /tmp/tcr_comment_shared.md
+  ```
+
+  The body must work on every story it is posted to, so open it with the
+  combined review doc link and list per-story results (one bullet per story
+  key with its Covered/Partial/Gap counts) instead of one story's numbers.
+  Each subtask's own QA Contact (or assignee) is @mentioned separately. A
+  failure on one key does not stop the others; the script lists the failed
+  keys and exits 1 — report those to the user with the comment body.
+
 ### Step 7 — Post to Slack
 
-Read `POST_SLACK_NOTIFICATION` from this skill's `config.txt` first. If it
-is set to `false`, skip this step entirely — do not post to Slack — and
-note it in the Step 4 summary (e.g. "📣 Slack post skipped — disabled in
-config.txt"). Treat it as `true` if the key is missing from the file.
+Use the `POST_SLACK_NOTIFICATION` value from Step 0 (do not guess or re-read
+it). If it is `false`, skip this step entirely — do not post to Slack — and
+note it in the chat summary (e.g. "📣 Slack post skipped —
+POST_SLACK_NOTIFICATION=false in config.txt"). If it is `true`, this step
+MUST run, independent of what Step 6 did.
 
-Send a message to the channel the user specifies (ask if not given, default
-is the `SLACK_CHANNEL` value in this skill's `config.txt` -- read that file
-for the current default rather than assuming a channel name). Slack uses
+Send a message to the channel the user specifies; if none is given, use the
+`SLACK_CHANNEL` value from Step 0. Only ask the user if that value is empty.
+Slack uses
 single-asterisk *bold* (not
 markdown **bold**) -- use single asterisks for every bolded label below.
 Format:
@@ -592,10 +668,22 @@ Format:
   *Key risks:* [1–2 sentence summary of top P1 gaps or blockers]
 
   📄 *Review doc:* [Google Doc link]
-  💬 *Jira comment:* posted on [subtask key] tagging *[QA Contact name, or assignee if no QA Contact set]* (or, if posting failed: `💬 Comment failed to post on [subtask key] — [error]`)
+  💬 *Jira comment:* posted on [subtask key] tagging *[QA Contact name, or assignee if no QA Contact set]*
+  (if Step 6 failed: `💬 Comment failed to post on [subtask key] — [error]`;
+  if `POST_JIRA_COMMENT=false`: `💬 Jira comment: skipped (disabled in config)`)
 
 ## Rules
 
+- Multi-story documents/sheets: when the same QA doc or tracker serves
+  several stories, only the content matching the story being reviewed is
+  used. For several story keys in one request (e.g. "PRDOPS-1054,
+  PRDOPS-1055"), fetch the shared doc once, run the full review per story,
+  and create one review doc per story
+- If the invocation includes "Overrides for this run" with `POST_JIRA_COMMENT=`
+  and/or `POST_SLACK_NOTIFICATION=` values, those beat `config.txt` for this
+  run only. If the invocation names a result file path, write it as JSON when
+  the review finishes: `status` ("done"), `doc_url` (the Google Doc link),
+  `verdict` (GO / CONDITIONAL GO / NO-GO) and `coverage` (whole number)
 - Run end-to-end automatically once a Jira ID is provided — no manual
   confirmation or intervention required at any step
 - Always read ALL comments chronologically before finalising gaps — never
@@ -604,15 +692,21 @@ Format:
   on their own separate line with **bold** markdown and nothing else on that line.
   Content goes on the NEXT line. The GAP heading (####) handles the scenario name.
   Never write **Preconditions:** text on the same line — it will not render bold.
-- Before Step 6, check `POST_JIRA_COMMENT` in config.txt — if `false`, skip
-  posting the Jira comment entirely for this run
-- When posting is not disabled, always post the Step 6 Jira comment via
+- ALWAYS run Step 0 (`scripts/read_config.py`) before anything else. The
+  switches in config.txt decide the actions: `POST_JIRA_COMMENT=true` runs
+  Step 6, `POST_SLACK_NOTIFICATION=true` runs Step 7, `false` skips that step.
+  They are independent of each other. Never post anywhere a switch says
+  `false`, and never skip a step whose switch is `true`
+- When Step 6 is enabled, always post the Jira comment via
   `scripts/post_jira_comment.py` (direct REST API) — never use
   `mcp__jira__add_jira_issue_comment` for this step, since its allowlist
-  excludes PRDOPS
-- Before Step 7, check `POST_SLACK_NOTIFICATION` in config.txt — if `false`,
-  skip the Slack post entirely for this run
-- When not disabled, post to Slack automatically after the Google Doc is created
+  excludes PRDOPS and GTMIT. That script also checks `POST_JIRA_COMMENT`
+  itself and refuses to post when it is `false`
+- When Step 7 is enabled, post to Slack automatically after the Google Doc
+  (and, if enabled, the Jira comment) is done; the Slack Jira line must say
+  what really happened: posted, failed with the error, or skipped by config
+- If a step is skipped because of config.txt, state that in one line in the
+  chat summary — never present a skipped step as done
 - Always assign TC-IDs to existing test cases found in subtasks
 - Always read ALL four sources for every subtask: description, comments,
   linked Google Docs/Confluence pages, and image attachments — never stop

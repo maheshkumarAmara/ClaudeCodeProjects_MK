@@ -32,20 +32,28 @@ Installs `requests` and `python-dotenv`. Without these, Step 6 fails with
 ## 3. Jira REST credentials (for Step 6 — NOT included, must be created)
 
 Step 6 posts Jira comments via direct REST API (the `mcp__jira__add_jira_issue_comment`
-tool's project allowlist excludes PRDOPS). To do that it reuses the
-`jira-dashboard` project's own credentials file, expected at:
+tool's project allowlist excludes PRDOPS and GTMIT). To do that it needs
+Jira credentials. It checks, in order: environment variables already set,
+then these files:
 
 ```
-<repo-root>/jira-dashboard/.env
+<skill-dir>/scripts/.env
+~/.config/test-case-review/.env     (recommended: outside the repo)
+<repo-root>/jira-dashboard/.env     (legacy fallback only)
 ```
 
-(four directories up from `scripts/post_jira_comment.py` — i.e. a sibling
-of the `.claude/` folder this skill lives under).
+**Quickest setup:** run `python3 scripts/setup_jira_credentials.py`. It creates
+`~/.config/test-case-review/.env` (permissions 600) with the URL and email
+filled in. Open the file, paste your token after `JIRA_API_TOKEN=`, then run
+`python3 scripts/setup_jira_credentials.py --check` to confirm Jira accepts it.
+The token is never typed on the command line.
 
-That file is **git-ignored on purpose** (it holds a personal Jira API
+The legacy `jira-dashboard/.env` location broke Step 6 once that project
+folder was removed from the repo, so prefer `~/.config/test-case-review/.env`.
+
+The file is **git-ignored on purpose** (it holds a personal Jira API
 token) and will NOT come along when this skill is copied, shared, or
-pulled from git. A new user must create their own `jira-dashboard/.env`
-with:
+pulled from git. A new user must create their own one with:
 
 ```
 JIRA_URL=https://yourcompany.atlassian.net
@@ -62,7 +70,7 @@ explaining exactly this. To skip Step 6 instead of setting this up, set
 | Key | What it is | Needs changing when... |
 |-----|------------|------------------------|
 | `SLACK_CHANNEL` | Default channel for the Step 7 summary post | The new user is on a different Slack workspace, or just wants a different channel |
-| `DOC_FOLDER_ID` | Google Drive folder Step 5's doc is saved into, pre-shared to `Rubrik, Inc.` domain readers | The new user is outside Rubrik's Google Workspace, or wants their own folder/sharing — create a new folder, share it the way you want, and paste its ID in here |
+| `DOC_FOLDER_ID` | Google Drive folder Step 5's doc is saved into: `claude_outputs/test-case-review` (share it to `Rubrik, Inc.` domain readers so docs inherit access) | The new user is outside Rubrik's Google Workspace, or wants their own folder/sharing — create a new folder, share it the way you want, and paste its ID in here |
 | `POST_JIRA_COMMENT` | Toggles Step 6 on/off | Set `false` to skip Jira commenting entirely (e.g. no `.env` set up yet) |
 | `POST_SLACK_NOTIFICATION` | Toggles Step 7 on/off | Set `false` to skip the Slack post entirely |
 

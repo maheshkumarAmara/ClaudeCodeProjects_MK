@@ -29,13 +29,19 @@ Check whether the input args contain both `--channel` and `--message`. Example i
    The output is the plain Slack `mrkdwn` message text.
 
 3. **Post to Slack immediately** — call `mcp__slack__post_message` with:
-   - `channel`: CHANNEL (strip leading `#` if needed)
+   - `channel`: CHANNEL (strip leading `#` if needed). CHANNEL may be a comma-separated
+     list: post the same message to each channel in turn.
    - `text`: the decoded message
 
 4. **Confirm** with one line:
    ```
    ✅ Posted to CHANNEL
    ```
+
+5. **Result file (only if the invocation names one):** if the invocation says to write a result
+   file at a path, write it as JSON when done: `{"status": "posted", "channels": [...]}` listing
+   the channels that succeeded, or `{"status": "failed", "error": "<short reason>"}` if any post
+   failed. Write nothing else to that path.
 
 **CRITICAL — NO PROMPTS, NO APPROVAL, NO PREVIEW:**
 - Do NOT show the decoded message before posting

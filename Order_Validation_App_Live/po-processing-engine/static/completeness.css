@@ -1,0 +1,64 @@
+/* Validate Completeness page. Reuses compare.css for tiles, badges, filters and tables. */
+.cpl-form {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 14px 18px;
+    align-items: end;
+}
+
+/* Clear sits before Validate */
+.cpl-actions { display: flex; gap: 8px; }
+
+.compare-badge.error { background: rgba(255, 138, 138, 0.14); color: #ff8a8a; }
+.compare-badge.warning { background: rgba(246, 196, 83, 0.14); color: #f6c453; }
+.compare-badge.info { background: rgba(111, 155, 184, 0.16); color: #6f9bb8; }
+.compare-badge.ok { background: rgba(85, 214, 160, 0.14); color: #55d6a0; }
+.compare-badge.fail { background: rgba(255, 138, 138, 0.14); color: #ff8a8a; }
+
+/* S.No: a narrow, centred number column */
+th.cpl-sno, td.cpl-sno {
+    width: 56px;
+    text-align: center;
+    color: #6f9bb8;
+    white-space: nowrap;
+}
+
+.cpl-file-row { cursor: pointer; }
+.cpl-file-row:hover { background: rgba(255, 255, 255, 0.04); }
+.cpl-file-row.selected { background: rgba(9, 132, 227, 0.16); }
+
+.cpl-value {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8rem;
+    word-break: break-word;
+}
+
+/* Header and Line items sections inside the "Expected and actual fields" card */
+.cpl-section {
+    margin-top: 1.4rem;
+    padding-top: 1rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cpl-section-title {
+    margin: 0 0 0.7rem;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #dceef8;
+}
+
+/* "Whole order" label above the overall tiles, and the section tiles that follow the hint in the Header card */
+.cpl-totals-label { margin: 0.9rem 0 0.5rem; font-weight: 600; color: #dceef8; }
+.cpl-section-tiles { margin-top: 1rem; }
+
+/* one band per line item, above that line's fields */
+.cpl-group-row td {
+    background: rgba(9, 132, 227, 0.14);
+    font-weight: 600;
+    color: #dceef8;
+    border-top: 1px solid rgba(9, 132, 227, 0.35);
+}
+
+@media (max-width: 700px) {
+    .cpl-form { grid-template-columns: 1fr; }
+}

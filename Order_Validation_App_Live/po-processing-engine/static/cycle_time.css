@@ -1,0 +1,77 @@
+/* Cycle Time Calculator page. Opens in its own tab, so it uses the full browser width. */
+.container { max-width: none; }
+
+.hidden { display: none !important; }
+.muted { color: #6a9abb; }
+
+.ct-formula {
+    margin: 0 0 0.7rem;
+    padding: 0.8rem 1rem;
+    background: #08111e;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 9px;
+    color: #4fb3f0;
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.85rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+}
+
+.ct-notes { margin: 0; padding-left: 1.2rem; line-height: 1.7; }
+.ct-notes code, .ct-help code {
+    font-family: "SFMono-Regular", Consolas, Menlo, monospace;
+    font-size: 0.82rem;
+    color: #f0a860;
+}
+
+.ct-settings { display: flex; flex-wrap: wrap; gap: 1rem 1.6rem; }
+.ct-settings label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.78rem; color: #88b8d4; }
+.ct-settings input { width: 190px; }
+
+.ct-fetch input, .ct-fetch select { width: 210px; }
+#ct-soql-details { margin-top: 0.4rem; }
+#ct-soql-details summary { cursor: pointer; font-size: 0.8rem; }
+#ct-soql-details .ct-formula { margin-top: 0.5rem; }
+
+.ct-help { font-size: 0.8rem; line-height: 1.6; margin: 0 0 0.6rem; }
+
+#ct-input { width: 100%; min-height: 170px; font-family: "SFMono-Regular", Consolas, Menlo, monospace; font-size: 0.8rem; }
+
+.ct-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.7rem 0; }
+.ct-inline-title { margin: 0 auto 0 0; }
+.ct-file {
+    font-size: 0.88rem;
+    font-weight: 500;
+    padding: 8px 20px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.07);
+    color: #d4e8f4;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    cursor: pointer;
+}
+.ct-file:hover { background: rgba(255, 255, 255, 0.13); }
+
+.ct-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.7rem; margin-bottom: 0.4rem; }
+.ct-tile {
+    padding: 0.7rem 0.9rem;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+}
+.ct-tile .label { font-size: 0.68rem; letter-spacing: 0.7px; text-transform: uppercase; color: #3d6680; }
+.ct-tile .value { font-size: 1.35rem; font-weight: 600; color: #dceef8; margin-top: 0.2rem; }
+.ct-tile .sub { font-size: 0.74rem; color: #6a9abb; margin-top: 0.15rem; }
+.ct-tile.ok .value { color: #00b894; }
+.ct-tile.warn .value { color: #f0a860; }
+.ct-tile.bad .value { color: #ff8a80; }
+
+.ct-table-wrap { max-height: 520px; overflow: auto; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 9px; }
+.ct-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.ct-table th, .ct-table td { padding: 0.45rem 0.7rem; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, 0.06); white-space: nowrap; }
+.ct-table th { position: sticky; top: 0; background: #0f2337; color: #88b8d4; font-weight: 600; font-size: 0.74rem; }
+.ct-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ct-table tr.within td.bucket { color: #00b894; }
+.ct-table tr.between td.bucket { color: #f0a860; }
+.ct-table tr.slow td.bucket { color: #ff8a80; }
+.ct-table tr.none td { color: #6a9abb; }
+.ct-table td.mismatch { color: #ff8a80; }

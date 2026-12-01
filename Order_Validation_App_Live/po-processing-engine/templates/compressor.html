@@ -3,17 +3,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PDF Compressor — PO Processing Engine</title>
-    <link rel="stylesheet" href="/static/style.css?v=13">
-    <link rel="stylesheet" href="/static/compressor.css?v=2">
+    <title>PDF Compressor &amp; Size Checker — PO Processing Engine</title>
+    <link rel="stylesheet" href="/static/style.css?v=17">
+    <link rel="stylesheet" href="/static/compressor.css?v=6">
 </head>
 <body>
     <main class="container">
         <header class="app-header">
             <div class="app-header-icon">🗜️</div>
             <div class="app-header-text">
-                <h1>PDF Compressor</h1>
-                <p>Make one or many PDFs smaller</p>
+                <h1>PDF Compressor &amp; Size Checker</h1>
+                <p>Add one or many PDFs, see their total size, and make them smaller</p>
             </div>
             <div class="app-header-tags">
                 <a class="app-tag" id="back-link" href="/">&larr; Back to PO Processing Engine</a>
@@ -29,7 +29,7 @@
             </label>
             <div class="comp-form">
                 <div class="comp-field">
-                    <label for="cmp-level">Compression level</label>
+                    <label for="cmp-level">Compression level (all files)</label>
                     <select id="cmp-level">
                         <option value="low">Low: lossless, nothing visible changes</option>
                         <option value="medium" selected>Medium: images recompressed (balanced)</option>
@@ -46,12 +46,34 @@
                     <button id="cmp-clear" type="button" class="secondary" disabled>Clear</button>
                 </div>
             </div>
-            <p class="comp-hint">Files are compressed on the server and are not stored. With a target size, image quality is lowered step by step until each PDF fits. A PDF with little or no image data may not reach a small target; it then gets the smallest size possible and the Status column says so. PDFs already under the target are left unchanged.</p>
+            <p class="comp-hint">Files are compressed on the server and are not stored. With a target size, image quality is lowered step by step until each PDF fits. A PDF with little or no image data may not reach a small target; it then gets the smallest size possible and the Status column says so. PDFs already under the target are left unchanged. The level above applies to every file; to give one file its own level or target size, change it in that file's Level column. The Expected column shows the size each file will have after compression. It is worked out in the background by really compressing the file, so the Compress button then reuses that result instead of doing the work twice. Take your time with it: you can change levels and only compress when the sizes suit you.</p>
         </section>
 
         <p id="comp-message" class="message" hidden></p>
 
         <section id="comp-results" class="card" hidden>
+            <div class="sz-stats">
+                <div class="sz-stat sz-stat-main">
+                    <span class="sz-stat-label">Total size</span>
+                    <span id="sz-total" class="sz-stat-value">0 B</span>
+                    <span id="sz-total-exact" class="sz-stat-sub"></span>
+                </div>
+                <div class="sz-stat">
+                    <span class="sz-stat-label">After compression</span>
+                    <span id="sz-after" class="sz-stat-value">–</span>
+                    <span id="sz-after-sub" class="sz-stat-sub"></span>
+                </div>
+                <div class="sz-stat">
+                    <span class="sz-stat-label">Files</span>
+                    <span id="sz-count" class="sz-stat-value">0</span>
+                    <span id="sz-average" class="sz-stat-sub"></span>
+                </div>
+                <div class="sz-stat">
+                    <span class="sz-stat-label">Largest</span>
+                    <span id="sz-largest" class="sz-stat-value">–</span>
+                    <span id="sz-largest-name" class="sz-stat-sub"></span>
+                </div>
+            </div>
             <div class="comp-results-head">
                 <p class="card-title">Files <span id="comp-summary" class="comp-count"></span></p>
                 <button id="comp-download-all" type="button" class="secondary" disabled>Download all (ZIP)</button>
@@ -59,14 +81,25 @@
             <div class="table-wrap">
                 <table class="line-items-table comp-table">
                     <thead>
-                        <tr><th>File</th><th>Original</th><th>Compressed</th><th>Saved</th><th>Status</th><th></th></tr>
+                        <tr><th class="sortable" data-sort="name" tabindex="0">File<span class="sort-arrow"></span></th><th class="sortable" data-sort="level" tabindex="0">Level<span class="sort-arrow"></span></th><th class="sortable" data-sort="original" tabindex="0">Original<span class="sort-arrow"></span></th><th class="sortable" data-sort="expected" tabindex="0" title="Size after compressing with the level chosen for the file">Expected<span class="sort-arrow"></span></th><th class="sortable" data-sort="final" tabindex="0">Compressed<span class="sort-arrow"></span></th><th class="sortable" data-sort="saved" tabindex="0">Saved<span class="sort-arrow"></span></th><th class="sortable" data-sort="status" tabindex="0">Status<span class="sort-arrow"></span></th><th></th></tr>
                     </thead>
                     <tbody id="comp-body"></tbody>
+                    <tfoot>
+                        <tr class="sz-total-row">
+                            <td>Total</td>
+                            <td></td>
+                            <td id="foot-original" class="comp-num"></td>
+                            <td id="foot-expected" class="comp-num"></td>
+                            <td id="foot-final" class="comp-num"></td>
+                            <td id="foot-saved" class="comp-num"></td>
+                            <td></td><td></td>
+                        </tr>
+                    </tfoot>
                 </table>
             </div>
         </section>
     </main>
-    <script src="/static/compressor.js?v=2"></script>
+    <script src="/static/compressor.js?v=6"></script>
     <script>
         // Opens in its own tab from the PO Processing Engine; "back" closes it so the original tab
         // is shown again. Falls back to a normal navigation if the browser won't close the tab.

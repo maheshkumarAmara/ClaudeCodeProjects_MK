@@ -30,6 +30,16 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
     "NextGen Distribution Pty Ltd": ("nextgen",),
     "NOX Co.,LTD.": ("noxco", "nox.co"),
     "Carahsoft Technology Corp": ("carahsoft",),
+    # Layouts without a real sample PO (parsers in parsers/inferred_layouts.py).
+    "Arrow ECS Canada": ("arrowecscanada", "171superiorboulevard"),
+    "pt-ecs-indo-jaya": ("ptecsindojaya", "ecs.com.sg"),
+    "Exclusive Networks (Singapore)": ("exclusivenetworkssingapore", "kallangjunction"),
+    "exclusive-networks-turkey": ("exclusivenetworksbilisim", "1750422995"),
+    "Exclusive Networks (UK)": ("exclusivenetworksltd", "riverweyindustrialpark"),
+    "Mindware (KSA)": ("purchasingksamindware.net", "riyadh"),
+    "Mindware (UAE)": ("mindwaretechnologytradingllc", "qusais"),
+    "pt-synnex-metrodata-indonesia": ("synnexmetrodataindonesia",),
+    "VSTECS Philippines": ("vstecs", "vstecsphils"),
 }
 
 # Where the JSON states the distributor, most specific first.

@@ -27,8 +27,6 @@ two address blocks are kept on separate lines ("\\n") so they print as they do h
 import re
 from pathlib import Path
 
-import pdfplumber
-
 from pdf_engine.extractor import open_pdf
 
 LINE_TOLERANCE = 2.0
@@ -78,6 +76,7 @@ FOOTER_PATTERNS = {
     "shipping_terms": r"^Shipping Terms: (.+)$",
     "quote_number": r"^Rubrik Quote: (\S+)",
     "quote_date": r"dated (\S+)$",
+    "contingency_note": r"^(Nextgen accepts .+)$",
     "total": r"^Order Total \(GST Exclusive\) (.+)$",
 }
 

@@ -9,6 +9,7 @@ implemented or needed here.
 import json
 import re
 import subprocess
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import config
@@ -18,18 +19,30 @@ SF_ORG = config.SALESFORCE_ORG_ALIAS
 _QUERY_TIMEOUT_SECONDS = 30
 _SF_ID_RE = re.compile(r"^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$")
 
+# PO Agent cycle time pull. The scope mirrors POAgentDashboardSelector.buildScope (IN_SCOPE) in the Salesforce
+# repo, so the rows match the dashboard tiles: agent POs only, one PO per document, the six in-scope statuses,
+# filtered on JSONProcessedAt__c (when the agent finished the PO).
+_PO_AGENT_PROCESS_TYPE = "PO Automation - Internal"
+_PO_SCOPE_STATUSES = ("Order Accepted", "Order Rejected", "Success", "Staged", "Pending", "Failure")
+_PO_CYCLE_MAX_ROWS = 10000
+_PO_CYCLE_MAX_DAYS = 93  # the dashboard's own range limit
+_PO_CYCLE_TIMEOUT_SECONDS = 120
+# Fixed offsets only (no DST rules): the user picks the zone the typed wall-clock time is in.
+PO_CYCLE_TIMEZONES = {"IST": "+05:30", "UTC": "+00:00", "PST": "-08:00", "PDT": "-07:00"}
+_LOCAL_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
+
 
 def _escape_soql_literal(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
-def _run_sf_query(soql: str, org: str = SF_ORG) -> list[dict]:
+def _run_sf_query(soql: str, org: str = SF_ORG, timeout: int = _QUERY_TIMEOUT_SECONDS) -> list[dict]:
     try:
         result = subprocess.run(
             ["sf", "data", "query", "--target-org", org, "--query", soql, "--json"],
             capture_output=True,
             text=True,
-            timeout=_QUERY_TIMEOUT_SECONDS,
+            timeout=timeout,
         )
     except FileNotFoundError as exc:
         raise RuntimeError("Salesforce CLI ('sf') not found on this machine.") from exc
@@ -69,6 +82,82 @@ def search_quotes(term: str, org: str = SF_ORG) -> list[dict]:
         }
         for rec in records
     ]
+
+
+def _parse_window_time(value: str, label: str, tz: str) -> tuple[datetime, str]:
+    """Validates a browser datetime-local value and returns (aware datetime, SOQL datetime literal).
+
+    Only a strictly formatted date-time is accepted, and the literal is rebuilt from the parsed value, so nothing
+    the user typed reaches the query text as-is.
+    """
+    value = (value or "").strip()
+    if not _LOCAL_DATETIME_RE.match(value):
+        raise ValueError(f"{label} must look like 2026-11-26T09:30.")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"{label} is not a valid date and time.") from exc
+    offset = PO_CYCLE_TIMEZONES[tz]
+    sign = -1 if offset.startswith("-") else 1
+    hours, minutes = int(offset[1:3]), int(offset[4:6])
+    aware = parsed.replace(tzinfo=timezone(sign * timedelta(hours=hours, minutes=minutes)))
+    return aware, parsed.strftime("%Y-%m-%dT%H:%M:%S") + offset
+
+
+def fetch_po_cycle_times(
+    start: str,
+    end: str,
+    tz: str = "IST",
+    org: str = SF_ORG,
+    distributor: str | None = None,
+) -> dict:
+    """Agent POs finished between start (inclusive) and end (exclusive), with the times cycle time is computed from."""
+    if tz not in PO_CYCLE_TIMEZONES:
+        raise ValueError(f"Unknown time zone '{tz}'. Valid options: {', '.join(PO_CYCLE_TIMEZONES)}.")
+    start_dt, start_literal = _parse_window_time(start, "From", tz)
+    end_dt, end_literal = _parse_window_time(end, "To", tz)
+    if end_dt <= start_dt:
+        raise ValueError("To must be after From.")
+    if end_dt - start_dt > timedelta(days=_PO_CYCLE_MAX_DAYS):
+        raise ValueError(f"The range can be at most {_PO_CYCLE_MAX_DAYS} days.")
+
+    statuses = ", ".join(f"'{s}'" for s in _PO_SCOPE_STATUSES)
+    soql = (
+        "SELECT PoNumber__c, PDFReceivedAt__c, JSONProcessedAt__c, Cycle_Time_Minutes__c, "
+        "Distributor_Name__c, PO_Validation_Status__c, CorrelationId__c "
+        "FROM PO_Stage__c "
+        f"WHERE POProcessType__c = '{_PO_AGENT_PROCESS_TYPE}' "
+        "AND Expected_number_of_POs__c = 1 AND PO_Index__c = 1 "
+        f"AND PO_Validation_Status__c IN ({statuses}) "
+        f"AND JSONProcessedAt__c >= {start_literal} AND JSONProcessedAt__c < {end_literal}"
+    )
+    distributor = (distributor or "").strip()
+    if distributor:
+        soql += f" AND Distributor_Name__c = '{_escape_soql_literal(distributor)}'"
+    # One row over the cap tells us the result was cut off without a second COUNT query.
+    soql += f" ORDER BY JSONProcessedAt__c DESC, Id DESC LIMIT {_PO_CYCLE_MAX_ROWS + 1}"
+
+    records = _run_sf_query(soql, org, timeout=_PO_CYCLE_TIMEOUT_SECONDS)
+    truncated = len(records) > _PO_CYCLE_MAX_ROWS
+    records = records[:_PO_CYCLE_MAX_ROWS]
+    return {
+        "soql": soql,
+        "org": org,
+        "truncated": truncated,
+        "max_rows": _PO_CYCLE_MAX_ROWS,
+        "records": [
+            {
+                "po_number": rec.get("PoNumber__c"),
+                "pdf_received_at": rec.get("PDFReceivedAt__c"),
+                "json_processed_at": rec.get("JSONProcessedAt__c"),
+                "cycle_time_minutes": rec.get("Cycle_Time_Minutes__c"),
+                "distributor": rec.get("Distributor_Name__c"),
+                "status": rec.get("PO_Validation_Status__c"),
+                "correlation_id": rec.get("CorrelationId__c"),
+            }
+            for rec in records
+        ],
+    }
 
 
 def match_distributor(name: str | None) -> str | None:

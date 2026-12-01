@@ -26,22 +26,48 @@ The first time, make the launcher executable: `chmod +x launch.sh`.
 
 | Page | File | What it does | Needs |
 |---|---|---|---|
-| **Home** (entry) | `Home.py` | Card landing page; each card opens one of the pages below | none |
+| **Home** (entry) | `Home.py` | Card landing page; each card opens one of the pages below **in its own browser tab**, so several tools can be used side by side and Home stays open | none |
 | **Order Validation** | `pages/Order_Validation.py` | Validates one or more orders against the business rules, with booking line item checks | `sf` CLI |
-| **EDI Validator** | `pages/EDI_Validator.py` | Embeds `assets/EDI_Order_Ops_Tool.html`, which queries order/quote data through the local bridge server (`bridge/sf-bridge-server.js`) | `sf` CLI, Node.js |
+| **EDI Order Ops Tool** | `pages/EDI_Validator.py` | Embeds `assets/EDI_Order_Ops_Tool.html`, which queries order/quote data through the local bridge server (`bridge/sf-bridge-server.js`) | `sf` CLI, Node.js |
 | **Developer Console** | `pages/Developer_Console.py` | Runs Anonymous Apex and SOQL against QA/UAT through `sf`. Statements that look like DML ask for confirmation first. Keeps a run history | `sf` CLI |
-| **PO_Agent Validation** | `pages/PO_Validation.py` | Saves an uploaded PO (and optional JSON order file), then **Open in Claude Code** opens Terminal with Claude Code already running `/povAgent` on those files. You only approve its prompts there (your company's tool-validation policy requires a person to); the page then picks up the finished Excel report and Google Sheet link from `claude_outputs/povAgent_outputs` by itself. A copy-paste command is kept as a fallback. Salesforce QA/UAT only | Claude Code, `sf` CLI (aliases `rbkqa` / `rbkuat`), `~/venv` with `pypdf pdfplumber openpyxl` |
-| **PO_EDI Validation** | `pages/PO_Validation_EDI.py` | The same flow as PO_Agent Validation, but runs the `/pov_EDI` skill with an optional **X12 850 `.edi` file** (any file name ending in `.edi`) in place of the JSON file. Upload it here: the Claude Code editor refuses to attach `.edi` files. Outputs go to `claude_outputs/pov_EDI_outputs`. Shares `pov_page.py` | Claude Code, `sf` CLI (aliases `rbkqa` / `rbkuat`), `~/venv` with `pypdf pdfplumber openpyxl` |
-| **PO Validation** | `pages/PO_Validation_POV.py` | The same flow as PO_Agent Validation, but runs the `/pov` skill: PO only, no JSON order file. Outputs go to `claude_outputs/pov_outputs`. Both pages share `pov_page.py` | Claude Code, `sf` CLI (aliases `rbkqa` / `rbkuat`), `~/venv` with `pypdf pdfplumber openpyxl` |
+| **PO Validation (+ JSON)** | `pages/PO_Validation.py` | Saves an uploaded PO (and optional JSON order file), then **Open in Claude Code** opens Terminal with Claude Code already running `/povAgent` on those files. You only approve its prompts there (your company's tool-validation policy requires a person to); the page then picks up the finished Excel report and Google Sheet link from `claude_outputs/povAgent_outputs` by itself. A copy-paste command is kept as a fallback. Salesforce QA/UAT only | Claude Code, `sf` CLI (aliases `rbkqa` / `rbkuat`), `~/venv` with `pypdf pdfplumber openpyxl` |
+| **PO Validation (+ EDI 850)** | `pages/PO_Validation_EDI.py` | The same flow as PO Validation (+ JSON), but runs the `/pov_EDI` skill with an optional **X12 850 `.edi` file** (any file name ending in `.edi`) in place of the JSON file. Upload it here: the Claude Code editor refuses to attach `.edi` files. Outputs go to `claude_outputs/pov_EDI_outputs`. Shares `pov_page.py` | Claude Code, `sf` CLI (aliases `rbkqa` / `rbkuat`), `~/venv` with `pypdf pdfplumber openpyxl` |
+| **PO Validation (PO only)** | `pages/PO_Validation_POV.py` | The same flow as PO Validation (+ JSON), but runs the `/pov` skill: PO only, no JSON order file. Outputs go to `claude_outputs/pov_outputs`. Both pages share `pov_page.py` | Claude Code, `sf` CLI (aliases `rbkqa` / `rbkuat`), `~/venv` with `pypdf pdfplumber openpyxl` |
 | **Marketplace Email** | `pages/Marketplace_Email.py` | Fill in the form, then **Send Email** renders the real email, shows To / CC / Subject and a preview, and on confirm opens Terminal with Claude Code already running `/MarketPlaceAutomation`: you only approve the Gmail send there (your company's tool-validation policy requires a person to). **Create draft** puts the email in your Gmail drafts in the background with no prompt; you press Send in Gmail. If the page can't be reached, the form falls back to the old copy-the-command dialog. Logic is in `marketplace_flow.py` | Claude Code, Gmail set up in your Claude config, `~/venv` |
-| **Test Case Review** | `pages/Test_Case_Review.py` | Enter a Jira story key or URL (and optionally paste a story or test cases), tick whether to post the Jira comment and Slack summary, then **Start review** opens Terminal straight away with Claude Code already running `/test-case-review`: you only approve its prompts there. The page then shows the verdict, coverage score and Google Doc link by itself. Each run is saved in `claude_outputs/tcr_runs`. Logic is in `tcr_flow.py` | Claude Code, Jira / Google Drive / Slack MCP servers, `jira-dashboard/.env` for the Jira comment (see the skill's README) |
+| **BRD-Jira Validator** | `pages/BRD_Jira_Validator.py` | Embeds the BRD-Jira Validator (`brd-jira-ui/`, its own FastAPI server on port 8030, started on first visit). Compares a BRD (Google Doc link or uploaded Word file) with the Jira tickets it links to and highlights mismatches | `brd-jira-ui/.env` or `jira-dashboard/.env` for Jira, `ANTHROPIC_API_KEY` in `brd-jira-ui/.env` for the Claude analysis |
 | **Go-Live Congrats** | `pages/Go_Live_Congrats.py` | The go-live message form (`assets/Go_Live_Congrats_UI.html`, a copy of the `/go-live-congrats` skill's form). **Send via Claude** shows the channels and the exact message under the form; on **Confirm and post** it opens Terminal with Claude Code already running `/go-live-congrats`, and you only approve the Slack post there (your company's tool-validation policy requires a person to). The page then shows "Posted" by itself. If the page can't be reached, the form falls back to copying the command. The form's own Send to Slack (bot token) and image-analysis (Anthropic key) features are unchanged and bypass this confirm step. Logic is in `golive_flow.py` | Claude Code, Slack MCP server |
 | **SOQL Builder** | `pages/SOQL_Builder.py` | Visual SOQL builder (`soql-builder/`), a local Node server started on demand | Node.js |
 | **PO Processing Engine** | `pages/PO_Processing_Engine.py` | Edit a distributor's purchase order and regenerate the PDF, optionally pre-filled from a Salesforce Quote. See [`po-processing-engine/README.md`](po-processing-engine/README.md) | `sf` CLI, Python deps |
 
 Each page lives in `pages/` and starts its own local server (where it needs one) the first time it is opened. Those servers keep running after Streamlit stops.
 
+**Home shows the tools as one grid of cards, three per row, with no section headings.** The order follows the `GROUPS`
+list in `Home.py` (Validate an order · Validate a purchase order · Read and prepare documents · Salesforce and Jira ·
+Communicate · Troubleshoot), which is kept for the ordering only. The three PO validators are named by what they take:
+**(PO only)**, **(+ JSON)** and **(+ EDI 850)**. A card can be left off Home without deleting its page by adding its title
+to `HIDDEN_CARDS` in `Home.py` (the EDI 850 Analyzer is hidden this way; it opens from the **EDI Analyzer** button on the
+EDI Order Ops Tool). Page file names and URLs did not change.
+
+**One status pattern.** Order Validation and the EDI 850 Analyzer show results the same way (`status_ui.py`): ✅ green
+pass, ❌ red fail, ⚠️ amber warning, ℹ️ blue N/A or info, coloured table rows, and the same Total / Passed / Failed strip.
+This matches the colours the PO validators use in their Excel reports.
+
 ---
+
+## Using several tools at once
+
+Every card on Home, every link under **Recent** in the sidebar, and **← Home** open in a **new browser tab**
+(**← Home** brings the existing Home tab forward instead of opening another). So you can, for example, keep
+EDI 850 Analyzer and EDI Validator open side by side.
+
+- **Each tab is its own session.** Only **Order Validation** and **Developer Console** keep anything in the
+  session: the QA / UAT choice and the Salesforce **Connect** click. A new tab asks for those again, and Order
+  Validation's last-run results are not carried over to another tab. The other tools keep nothing.
+- **Nothing is closed for you.** Returning to Home no longer closes tool tabs; close them yourself. Stopping the app
+  with Ctrl+C in the `launch.sh` terminal still closes the app's tabs.
+- **Popup blockers.** If a browser blocks the new tab, the click opens the page in the current tab instead.
+- Tools with their own server (PO Processing Engine, Jira Dashboard, BRD-Jira Validator, SOQL Builder) can be open in
+  several tabs at once; only one tab starts the server (`server_guard.py`).
 
 ## Ports
 
@@ -53,8 +79,9 @@ Each page lives in `pages/` and starts its own local server (where it needs one)
 | 8012 | PO Processing Engine when embedded (override with `PO_ENGINE_PORT`) | `pages/PO_Processing_Engine.py` |
 | 8010 | PO Processing Engine when run on its own (`uvicorn main:app`) | you |
 | 4580 | SOQL Builder when embedded (override with `SOQL_BUILDER_PORT`) | `pages/SOQL_Builder.py` |
+| 8030 | BRD-Jira Validator when embedded (override with `BRD_JIRA_PORT`) | `pages/BRD_Jira_Validator.py` |
 
-Server logs: `/tmp/sf_bridge_server.log`, `/tmp/po_processing_engine_server.log`, `/tmp/soql_builder_server.log`.
+Server logs: `/tmp/sf_bridge_server.log`, `/tmp/po_processing_engine_server.log`, `/tmp/soql_builder_server.log`, `/tmp/brd_jira_validator_server.log`.
 
 ---
 
@@ -143,7 +170,8 @@ gateway (`gateway.js`) that sits on `http://localhost:8501` permanently:
   resources. The gateway itself keeps listening, so visiting the URL again
   later transparently restarts everything.
 - A tab left open keeps the app's WebSocket connection alive, so it will not
-  be shut down while you're actively using it.
+  be shut down while you're actively using it. Every tool has its own tab,
+  so the app stays up until **all** of them are closed.
 - The PO Processing Engine and SOQL Builder servers are **not** stopped by the
   gateway (they were started by their pages, not by the gateway).
 

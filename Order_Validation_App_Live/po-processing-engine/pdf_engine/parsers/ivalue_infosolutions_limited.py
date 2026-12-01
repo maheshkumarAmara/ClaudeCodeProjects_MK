@@ -9,7 +9,9 @@ Forwarder). The totals box and the Terms and Conditions sit at the foot of page 
 Each item is one main row (No., OEM Part No., Item Type / HSN Code, Description,
 Quantity + unit, Unit Price, Amount). A long part number or description wraps onto
 following lines that carry no No. value; those lines are joined onto the row above.
-The source system cuts descriptions short, so what is printed is loaded as is.
+The source system cuts descriptions short, so what is printed is loaded as is. The PO has no
+Term column: a subscription or support line ends its description with "(36 Months)", so that
+number is the item's `terms` (blank for hardware and services, which print none).
 
 Items carry the editor's six columns (`part_number`, `description`, `qty`,
 `unit_cost`, `pct_disc`, `terms`) plus the printed values so a loaded template keeps
@@ -77,6 +79,47 @@ def _join_wrapped(first: str, rest: str) -> str:
     return first + rest if first.endswith("-") else f"{first} {rest}"
 
 
+_MONEY_RE = re.compile(r"^[\d,]+\.\d{2}$")
+
+
+def _row_layout(line: list[dict]) -> dict | None:
+    """The column ranges of this PO, read from one of its item rows.
+
+    The columns are not always in the same order. The sample has Description, Quantity, Unit Price;
+    other iValue POs have Quantity, Unit Price, Item Type, Description, or a Description that
+    starts further left. A row says where everything is by what it holds: the quantity is the
+    number just before its unit ("1 NOS"), the unit price and the amount are the two money values,
+    and the description is the first text to the right of the part number that is none of these.
+    Returns None when the row does not have that shape, and the fixed COL_* ranges are used."""
+    unit_at = next(
+        (i for i, w in enumerate(line)
+         if i and w["x0"] > 120 and w["text"].isalpha() and w["text"].isupper() and line[i - 1]["text"].replace(",", "").isdigit()),
+        None,
+    )
+    money = [w for w in line if w["x0"] > 120 and _MONEY_RE.match(w["text"])]
+    if unit_at is None or len(money) < 2:
+        return None
+    qty_word, unit_word = line[unit_at - 1], line[unit_at]
+    price_word, amount_word = money[0], money[-1]
+    taken = {id(qty_word), id(unit_word), id(price_word), id(amount_word)}
+    # item type / HSN code is blank on these POs; when it holds text it sits between the part number
+    # and the description, and is told apart from the description by being short and before it.
+    rest = [w for w in line if w["x0"] >= COL_PART_NUMBER[1] and id(w) not in taken]
+    if not rest:
+        return None
+    description_start = min(w["x0"] for w in rest)
+    description_end = min(
+        [w["x0"] for w in (qty_word, price_word, amount_word) if w["x0"] > description_start] or [amount_word["x0"]]
+    )
+    return {
+        "description": (description_start - 1.0, description_end),
+        "qty": (qty_word["x0"] - 1.0, unit_word["x1"] + 1.0),
+        # unit price and amount are right-aligned numbers: take the money words' own extent
+        "unit_price": (price_word["x0"] - 1.0, price_word["x1"] + 1.0),
+        "amount": (amount_word["x0"] - 1.0, amount_word["x1"] + 1.0),
+    }
+
+
 def _parse_items(page, items: list[dict]) -> None:
     """Appends this page's items. A page without the items table header adds nothing."""
     words = page.extract_words()
@@ -91,18 +134,25 @@ def _parse_items(page, items: list[dict]) -> None:
     body = [w for w in words if header["top"] + 12.0 < w["top"] < end_top - 2.0]
 
     current: dict | None = None
+    # This page's columns, learned from its first item row (see _row_layout); the sample's fixed
+    # ranges stand in when a row can not be read that way.
+    col_description, col_qty, col_unit_price, col_amount = COL_DESCRIPTION, COL_QTY, COL_UNIT_PRICE, COL_AMOUNT
     for _, line in _cluster_lines(body):
         if _is_main_row(line):
-            qty_words = _in_x(line, COL_QTY)
+            learned = _row_layout(line)
+            if learned:
+                col_description = learned["description"]
+                col_qty, col_unit_price, col_amount = learned["qty"], learned["unit_price"], learned["amount"]
+            qty_words = _in_x(line, col_qty)
             unit = qty_words[-1]["text"] if len(qty_words) > 1 else ""
             qty = _plain_number(qty_words[0]["text"]) if qty_words else ""
-            unit_cost = _plain_number(_text(_in_x(line, COL_UNIT_PRICE)))
+            unit_cost = _plain_number(_text(_in_x(line, col_unit_price)))
             current = {
                 "part_number": _text(_in_x(line, COL_PART_NUMBER)),
-                "description": _text(_in_x(line, COL_DESCRIPTION)),
+                "description": _text(_in_x(line, col_description)),
                 # The description as printed, line by line; the generator redraws these
                 # lines as is while "description" is unedited.
-                "description_lines": [_text(_in_x(line, COL_DESCRIPTION))],
+                "description_lines": [_text(_in_x(line, col_description))],
                 "qty": qty,
                 "unit_cost": unit_cost,
                 "pct_disc": "",
@@ -111,26 +161,66 @@ def _parse_items(page, items: list[dict]) -> None:
                 "item_type": _text(_in_x(line, COL_ITEM_TYPE)),
                 "unit": unit,
                 "currency": "USD",
-                "amount": _plain_number(_text(_in_x(line, COL_AMOUNT))),
+                "amount": _plain_number(_text(_in_x(line, col_amount))),
             }
             items.append(current)
         elif current is not None:
             part_extra = _text(_in_x(line, COL_PART_NUMBER))
             if part_extra:
                 current["part_number"] = _join_wrapped(current["part_number"], part_extra)
-            extra = _text(_in_x(line, COL_DESCRIPTION))
+            extra = _text(_in_x(line, col_description))
             if extra:
                 current["description"] = f"{current['description']} {extra}".strip()
                 current["description_lines"].append(extra)
     for item in items:
+        # The term is not a column on this PO; each line prints it at the end of its description.
+        item["terms"] = _term_from_description(item["description"])
         item["amount_basis"] = f"{item['qty']}|{item['unit_cost']}|{item['terms']}"
         item["description_basis"] = item["description"]
+
+
+# "(36 Months)" at the end of a subscription or support description; it may wrap ("(36" / "Months)"),
+# which _parse_items has already joined with a space, and the unit may be singular or abbreviated.
+_TERM_IN_DESCRIPTION = re.compile(r"\(\s*(\d+)\s*(?:months?|mos?\.?)\s*\)", re.IGNORECASE)
+
+
+def _term_from_description(description: str) -> str:
+    """The term in months printed inside a line's description, or "" for a line with none
+    (hardware, services). The last "(N Months)" wins if a description happens to hold two."""
+    found = _TERM_IN_DESCRIPTION.findall(description or "")
+    return found[-1] if found else ""
 
 
 def _after(text: str, label: str) -> str:
     # [ \t]* not \s*: an empty value must not run on into the next line.
     match = re.search(rf"^{re.escape(label)}[ \t]*(.*)$", text, re.MULTILINE)
     return match.group(1).strip() if match else ""
+
+
+def _labelled(pages_text: list[str], label: str) -> str:
+    """The value printed after `label` ("Customer PO no:"), searched on every page.
+
+    Terms and Conditions sits at the foot of page 1 on the stored sample, but a PO that was
+    regenerated with different items puts it on page 2, so one page is not enough. The label may
+    share its line with other text or follow a box border, and its case and spacing vary, so it is
+    matched loosely; when the value wraps onto the next line, that line is taken (unless it is the
+    next label, e.g. "Standard Note:")."""
+    words = [re.escape(w) for w in label.rstrip(":").split()]
+    pattern = re.compile(r"\b" + r"\s*".join(words) + r"\s*:[ \t]*(.*)$", re.IGNORECASE | re.MULTILINE)
+    for text in pages_text:
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
+            match = pattern.search(line)
+            if not match:
+                continue
+            value = match.group(1).strip()
+            if not value and index + 1 < len(lines):
+                following = lines[index + 1].strip()
+                if following and not re.match(r"^[A-Za-z][A-Za-z .()/&-]{0,40}:", following):
+                    value = following
+            if value:
+                return value
+    return ""
 
 
 def _block(text: str, start: str, end: str) -> str:
@@ -165,6 +255,8 @@ def parse_template(path: Path) -> dict:
         last = pdf.pages[-1]
         first_full = first.extract_text() or ""
         last_full = last.extract_text() or ""
+        # Every page's text, for what can land on either page (see _labelled).
+        all_text = [page.extract_text() or "" for page in pdf.pages]
         left_first = _column_text(first, left=True)
         right_first = _column_text(first, left=False)
         items: list[dict] = []
@@ -188,23 +280,28 @@ def parse_template(path: Path) -> dict:
     fields["contact_phone"] = _after(right_first, "Contact No:")
     fields["contact_email"] = _after(right_first, "Email id:")
     fields["gst_number"] = _after(left_first, "GST No :")
-    term = re.search(r"Term \(Mos\):\s*(\d+)", first_full)
-    fields["term_months"] = term.group(1) if term else ""
-    fields["customer_po"] = _after(first_full, "Customer PO no:")
+    term = _labelled(all_text, "Term (Mos):")
+    term_digits = re.match(r"\d+", term)
+    fields["term_months"] = term_digits.group(0) if term_digits else ""
+    fields["customer_po"] = _labelled(all_text, "Customer PO no:")
     quote = re.search(r"Quote No\.:\s*(\S+)", last_full)
     fields["quote_number"] = quote.group(1) if quote else ""
     fields["end_customer"] = end_customer
     fields["reseller"] = reseller
     fields["freight_forwarder"] = freight
 
-    total = re.search(r"^Total\s+([\d,]+\.\d{2})\s*$", first_full, re.MULTILINE)
+    # The totals box is on the page where the items end: the first page on the sample, the last page on a
+    # PO whose items run over several. Read it from the page that prints "Grand Total".
+    totals_text = next((t for t in reversed(all_text) if "Grand Total" in t), first_full)
+    total = re.search(r"^Total\s+([\d,]+\.\d{2})\s*$", totals_text, re.MULTILINE)
     fields["subtotal"] = _plain_number(total.group(1)) if total else ""
-    discount = re.search(r"^Discount\s+([\d,.]+)", first_full, re.MULTILINE)
+    discount = re.search(r"^Discount\s+([\d,.]+)", totals_text, re.MULTILINE)
     fields["discount"] = _plain_number(discount.group(1)) if discount else ""
     for key, label in (("cgst", "CGST"), ("sgst", "SGST"), ("igst", "IGST")):
-        tax = re.search(rf"^{label} @[\d.]+%\s+([\d,.]+)", first_full, re.MULTILINE)
+        # "CGST @9% 1,234.00" on the sample, plain "CGST 0.00" on the longer POs
+        tax = re.search(rf"^{label}(?: @[\d.]+%)?\s+([\d,.]+)\s*$", totals_text, re.MULTILINE)
         fields[key] = _plain_number(tax.group(1)) if tax else ""
-    grand = re.search(r"Grand Total\s+([A-Z]{3})\s+([\d,]+\.\d{2})", first_full)
+    grand = re.search(r"Grand Total\s+([A-Z]{3})\s+([\d,]+\.\d{2})", totals_text)
     fields["currency"] = grand.group(1) if grand else "USD"
     fields["total"] = _plain_number(grand.group(2)) if grand else ""
     return {"fields": fields, "line_items": items}

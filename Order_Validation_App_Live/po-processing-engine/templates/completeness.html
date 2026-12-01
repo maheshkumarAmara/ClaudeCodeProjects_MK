@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Validate Completeness — PO Processing Engine</title>
+    <link rel="stylesheet" href="/static/style.css?v=2">
+    <link rel="stylesheet" href="/static/compare.css?v=5">
+    <link rel="stylesheet" href="/static/completeness.css?v=5">
+</head>
+<body>
+    <main class="container">
+        <header class="app-header">
+            <div class="app-header-icon">✅</div>
+            <div class="app-header-text">
+                <h1>Validate Completeness</h1>
+                <p>Check an extraction result's <code>meta.completeness</code> block against its own purchase order</p>
+            </div>
+            <div class="app-header-tags">
+                <a class="app-tag" id="back-link" href="/">&larr; Back to PO Processing Engine</a>
+            </div>
+        </header>
+
+        <section class="card">
+            <p class="card-title">Agent result JSON files</p>
+            <div class="cpl-form">
+                <div class="compare-field">
+                    <label for="cpl-files">One or more files</label>
+                    <input id="cpl-files" type="file" accept="application/json,.json" multiple>
+                </div>
+                <div class="compare-actions cpl-actions">
+                    <button id="cpl-clear" type="button" class="secondary">Clear</button>
+                    <button id="cpl-run" type="button">Validate</button>
+                </div>
+            </div>
+            <p class="compare-hint">The block is recomputed from the purchase order with the extraction agent's own counting rules, and every number or list that disagrees is reported. An empty field is a fact, not an error: the PO may not print it. This checks the block, not whether the values are right; use Compare PDF &amp; JSON for that.</p>
+        </section>
+
+        <p id="cpl-message" class="message" hidden></p>
+
+        <section id="cpl-results" hidden>
+            <div class="card">
+                <div class="compare-results-head">
+                    <p class="card-title">Results <span id="cpl-file-count" class="compare-count"></span></p>
+                </div>
+                <div id="cpl-summary" class="compare-summary"></div>
+                <div class="table-wrap">
+                    <table class="line-items-table compare-table">
+                        <thead>
+                            <tr><th class="cpl-sno">S.No</th><th>File</th><th>Distributor</th><th>Result</th><th>Errors</th><th>Warnings</th><th>Stage PO expected</th><th>Stage PO actual</th></tr>
+                        </thead>
+                        <tbody id="cpl-files-body"></tbody>
+                    </table>
+                </div>
+                <p class="compare-hint">Select a row to see its findings and the block compared with the recomputed numbers.</p>
+            </div>
+
+            <div id="cpl-detail" hidden>
+                <!-- 1. Run details -->
+                <div class="card">
+                    <div class="compare-results-head">
+                        <p class="card-title">Run details <span id="cpl-run-count" class="compare-count"></span></p>
+                    </div>
+                    <div id="cpl-run-summary" class="compare-summary"></div>
+                    <div class="table-wrap">
+                        <table class="line-items-table compare-table">
+                            <thead>
+                                <tr><th class="cpl-sno">S.No</th><th>Item</th><th>Value</th></tr>
+                            </thead>
+                            <tbody id="cpl-run-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 2. Header fields. The field filter and the totals sit here and apply to this card and the next. -->
+                <div class="card">
+                    <div class="compare-results-head">
+                        <p class="card-title">Header fields <span id="cpl-header-count" class="compare-count"></span></p>
+                        <div class="compare-filters" id="cpl-field-filters">
+                            <button type="button" class="secondary active" data-filter="counted">Expected (counted)</button>
+                            <button type="button" class="secondary" data-filter="filled">Actual (filled)</button>
+                            <button type="button" class="secondary" data-filter="missing">Missing</button>
+                            <button type="button" class="secondary" data-filter="not_counted">Not counted</button>
+                            <button type="button" class="secondary" data-filter="all">All</button>
+                        </div>
+                    </div>
+                    <p class="compare-hint cpl-totals-label">Whole order <span id="cpl-fields-count" class="compare-count"></span></p>
+                    <div id="cpl-fields-summary" class="compare-summary"></div>
+                    <p class="compare-hint">Expected is every field listed in the Header fields and Line items sections: the 19 required header fields, plus all five fields of every line (Product_Name, Quantity, Unit_Price, Subscription_Term, Total_Price), so a file with 31 lines expects 31 &times; 5 = 155 line fields. Actual is the part of that which came back filled. A hardware line has no term, so that field counts as missing there; that is normal. Optional header fields are not counted. "Stage PO expected / actual" is the narrower count the agent publishes as ExpectedExtractedField / ActualExtractedField: it leaves out Total_Price and a line whose term is null. The filter buttons above apply to both the Header fields and Line items sections.</p>
+                    <div id="cpl-header-summary" class="compare-summary cpl-section-tiles"></div>
+                    <div class="table-wrap">
+                        <table class="line-items-table compare-table">
+                            <thead>
+                                <tr><th class="cpl-sno">S.No</th><th>Field</th><th>Value</th><th>Status</th><th>Note</th></tr>
+                            </thead>
+                            <tbody id="cpl-header-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 2b. Header field checklist: every header field of the mapping sheet, unfiltered -->
+                <div class="card">
+                    <div class="compare-results-head">
+                        <p class="card-title">Header field checklist <span id="cpl-checklist-count" class="compare-count"></span></p>
+                    </div>
+                    <div id="cpl-checklist-summary" class="compare-summary"></div>
+                    <p class="compare-hint">All header fields of the mapping sheet in the sheet's order, with the Stage PO field each lands on and whether it came back filled. This list is not filtered and does not change the counts above. The sheet's Total_Amount_Raw is read from Total_Amount_Raw, or from Total_Amount when the agent uses that name.</p>
+                    <div class="table-wrap">
+                        <table class="line-items-table compare-table">
+                            <thead>
+                                <tr><th class="cpl-sno">S.No</th><th>Field</th><th>Stage PO field</th><th>Type</th><th>Requirement</th><th>Value</th><th>Status</th><th>Note</th></tr>
+                            </thead>
+                            <tbody id="cpl-checklist-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 3. Line items -->
+                <div class="card">
+                    <div class="compare-results-head">
+                        <p class="card-title">Line items <span id="cpl-lines-count" class="compare-count"></span></p>
+                    </div>
+                    <div id="cpl-lines-summary" class="compare-summary"></div>
+                    <div class="table-wrap">
+                        <table class="line-items-table compare-table">
+                            <thead>
+                                <tr><th class="cpl-sno">S.No</th><th>Field</th><th>Value</th><th>Status</th><th>Note</th></tr>
+                            </thead>
+                            <tbody id="cpl-lines-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 4. Review items -->
+                <div class="card">
+                    <div class="compare-results-head">
+                        <p class="card-title">Review items <span id="cpl-review-count" class="compare-count"></span></p>
+                    </div>
+                    <p class="compare-hint">Items the agent flagged for a person to check. They are listed as the agent gave them; a flag is not necessarily an error.</p>
+                    <div class="table-wrap">
+                        <table class="line-items-table compare-table">
+                            <thead>
+                                <tr><th class="cpl-sno">S.No</th><th>Type</th><th>Line</th><th>Page</th><th>Detail</th></tr>
+                            </thead>
+                            <tbody id="cpl-review-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 5. Pages -->
+                <div class="card">
+                    <div class="compare-results-head">
+                        <p class="card-title">Pages <span id="cpl-pages-count" class="compare-count"></span></p>
+                    </div>
+                    <div id="cpl-pages-summary" class="compare-summary"></div>
+                    <p class="compare-hint">Anchor is how many SKUs were found on the page by pattern; Model is how many the model returned. When they differ the agent retries the page; Final is the count it kept. A page that still differs after the retry may have missing or extra lines. meta.pages does not always list every page of the document.</p>
+                    <div class="table-wrap">
+                        <table class="line-items-table compare-table">
+                            <thead>
+                                <tr><th class="cpl-sno">S.No</th><th>Page</th><th>Anchor SKUs</th><th>Model SKUs</th><th>Retried</th><th>After retry</th><th>Final</th><th>Status</th><th>Note</th></tr>
+                            </thead>
+                            <tbody id="cpl-pages-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 6. Findings -->
+                <div class="card">
+                    <div class="compare-results-head">
+                        <p class="card-title">Findings <span id="cpl-detail-name" class="compare-count"></span></p>
+                        <div class="compare-filters" id="cpl-filters">
+                            <button type="button" class="secondary active" data-filter="all">All</button>
+                            <button type="button" class="secondary" data-filter="error">Errors</button>
+                            <button type="button" class="secondary" data-filter="warning">Warnings</button>
+                            <button type="button" class="secondary" data-filter="info">Info</button>
+                        </div>
+                    </div>
+                    <div id="cpl-detail-summary" class="compare-summary"></div>
+                    <div class="table-wrap">
+                        <table class="line-items-table compare-table">
+                            <thead>
+                                <tr><th class="cpl-sno">S.No</th><th>Severity</th><th>Check</th><th>Detail</th></tr>
+                            </thead>
+                            <tbody id="cpl-findings-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 7. Block vs recomputed -->
+                <div class="card">
+                    <div class="compare-results-head">
+                        <p class="card-title">Block in the file vs recomputed from the purchase order</p>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="line-items-table compare-table">
+                            <thead>
+                                <tr><th class="cpl-sno">S.No</th><th>Value</th><th>In the file</th><th>Recomputed</th><th>Result</th></tr>
+                            </thead>
+                            <tbody id="cpl-block-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+    <script src="/static/completeness.js?v=9"></script>
+    <script>
+        // Opened in its own tab from the PO Processing Engine: "back" closes this tab so the engine tab is shown
+        // again; if the browser won't close it (the page was opened directly) the link navigates as usual.
+        document.getElementById("back-link").addEventListener("click", function (event) {
+            if (!window.opener || window.opener.closed) return;
+            event.preventDefault();
+            try { window.opener.focus(); } catch (e) { /* cross-window focus can be blocked */ }
+            window.close();
+            setTimeout(function () { window.location.href = "/"; }, 150);
+        });
+    </script>
+</body>
+</html>

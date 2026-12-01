@@ -15,7 +15,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import streamlit as st
@@ -23,6 +22,7 @@ import streamlit.components.v1 as components
 
 # theme.py lives in the project root, one level above pages/.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from server_guard import start_once  # noqa: E402
 from theme import apply_theme  # noqa: E402
 
 st.set_page_config(page_title="SOQL Builder · Rubrik", page_icon="🔎", layout="wide")
@@ -138,11 +138,8 @@ else:
         if not node_path:
             st.error("Could not locate a `node` executable on this machine — SOQL Builder needs Node to run its local server.")
         else:
-            _start_server(node_path)
-            for _ in range(20):
-                time.sleep(0.25)
-                if _port_is_listening(PORT):
-                    break
+            # One tab starts the server; a second tab opened at the same moment waits for it (see server_guard.py).
+            start_once("soql_builder", lambda: _port_is_listening(PORT), lambda: _start_server(node_path), wait_seconds=5)
 
     if _port_is_listening(PORT):
         components.html(OPEN_TAB_HTML.replace("__URL__", server_url), height=32)

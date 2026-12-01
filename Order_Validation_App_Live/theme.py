@@ -16,10 +16,15 @@ css_for(page) returns the stylesheet text without touching Streamlit.
 """
 
 import json
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
+
+import tab_guard
+from server_guard import LockTimeout, file_lock
 
 # ── Shared fragments (used by the embed pages) ────────────────────────────────
 
@@ -673,26 +678,39 @@ HOME_CSS = (
 .home-hero { text-align: center; margin: 1rem 0 2.2rem 0; }
 .home-hero h1 { font-size: 2.1rem; font-weight: 800; color: #e8f4fc !important; margin: 0 0 0.4rem 0; padding: 0; }
 .home-hero p { font-size: 1.05rem; color: #8ab4cc !important; margin: 0; }
+.home-group {
+    font-size: 0.72rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase;
+    color: #7f9db3 !important; margin: 1.6rem 0 0.6rem 0.2rem;
+}
+/* Card style: a flat, quiet tile (soft shadow, no hover effect), an icon in a rounded square on the left, a bold title
+   and a lighter description beneath it. Only the shape changes here: every colour below is the one the cards already had. */
 [class*="st-key-home_card_"] {
     position: relative;
     background: #102238 !important;
     border: 1px solid rgba(255,255,255,0.09) !important;
-    border-radius: 14px !important;
-    transition: border-color .15s, background .15s, transform .15s;
+    border-radius: 12px !important;
+    padding: 0.35rem 0.4rem !important;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.28);
 }
-[class*="st-key-home_card_"]:hover {
-    background: #14304d !important;
-    border-color: #7dd3fc !important;
-    transform: translateY(-1px);
+/* Cards in a row are the same height, as in a tidy grid. Streamlit wraps each card in column > block > wrapper, so each
+   level is made a stretching flex child. Scoped to rows that hold a home card, so no other page is affected. */
+[data-testid="stHorizontalBlock"]:has([class*="st-key-home_card_"]) { align-items: stretch !important; }
+[data-testid="stHorizontalBlock"]:has([class*="st-key-home_card_"]) > [data-testid="stColumn"] { display: flex !important; flex-direction: column !important; }
+[data-testid="stHorizontalBlock"]:has([class*="st-key-home_card_"]) > [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
+    flex: 1 1 auto !important; display: flex !important; flex-direction: column !important;
 }
-.home-card { display: flex; gap: 1rem; align-items: flex-start; min-height: 6.4rem; }
+[data-testid="stHorizontalBlock"]:has([class*="st-key-home_card_"]) > [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] {
+    flex: 1 1 auto !important; display: flex !important; flex-direction: column !important;
+}
+[class*="st-key-home_card_"] { flex: 1 1 auto !important; }
+.home-card { display: flex; gap: 1.1rem; align-items: flex-start; min-height: 5.6rem; padding: 0.55rem 0.45rem; }
 .home-card-icon {
-    flex: 0 0 auto; width: 2.9rem; height: 2.9rem; border-radius: 10px;
+    flex: 0 0 auto; width: 2.8rem; height: 2.8rem; border-radius: 10px;
     display: flex; align-items: center; justify-content: center;
-    background: rgba(125,211,252,0.10); font-size: 1.5rem;
+    background: rgba(125,211,252,0.10); font-size: 1.35rem;
 }
-.home-card-title { font-size: 1.05rem; font-weight: 700; color: #e8f4fc !important; margin-bottom: 0.3rem; }
-.home-card-desc { font-size: 0.9rem; line-height: 1.45; color: #9db9cc !important; }
+.home-card-title { font-size: 1rem; font-weight: 600; color: #e8f4fc !important; margin-bottom: 0.35rem; line-height: 1.3; }
+.home-card-desc { font-size: 0.86rem; line-height: 1.6; color: #9db9cc !important; }
 /* The whole card is the click target: a small script in Home.py forwards a click anywhere on
    the card to the real Streamlit page link below, which is kept in the page but not shown. */
 [class*="st-key-home_card_"] { cursor: pointer; }
@@ -719,6 +737,147 @@ JIRA_CSS = (
 """
 )
 
+# ── EDI 850 Analyzer page ─────────────────────────────────────────────────────
+# DEVCONSOLE_CSS plus fixes for widgets it leaves pale-on-white or too dim on the dark background: the upload
+# dropzone and its button, the multiselect (box, placeholder and chips), download buttons, captions, and the
+# data table. Only this page uses it. Selectors use data-testid names, which Streamlit keeps stable, and
+# !important because the base theme sets the same properties.
+
+EDI_ANALYZER_CSS = (
+    DEVCONSOLE_CSS
+    + """
+/* ── Upload dropzone: dark, with readable text and button ── */
+[data-testid="stFileUploaderDropzone"] {
+    background: #12263e !important;
+    border: 1px dashed rgba(255,255,255,0.22) !important;
+    border-radius: 10px !important;
+}
+[data-testid="stFileUploaderDropzone"] *,
+[data-testid="stFileUploaderDropzoneInstructions"] * { color: #d4e8f4 !important; }
+[data-testid="stFileUploaderDropzone"] small { color: #9db9cc !important; font-size: 0.85rem !important; }
+[data-testid="stFileUploaderDropzone"] button {
+    background: rgba(255,255,255,0.10) !important;
+    border: 1px solid rgba(255,255,255,0.25) !important;
+    border-radius: 8px !important;
+}
+[data-testid="stFileUploaderDropzone"] button:hover { background: rgba(255,255,255,0.18) !important; }
+[data-testid="stFileUploaderDropzone"] button * { color: #eaf3fb !important; }
+[data-testid="stFileUploader"] label, [data-testid="stFileUploader"] label * { color: #c4daea !important; }
+[data-testid="stFileUploaderFile"], [data-testid="stFileUploaderFile"] * { color: #d4e8f4 !important; }
+
+/* ── Multiselect: dark box, readable placeholder, chips and arrow ── */
+[data-testid="stMultiSelect"] label, [data-testid="stMultiSelect"] label * { color: #c4daea !important; }
+[data-testid="stMultiSelect"] [data-baseweb="select"] > div {
+    background: #12263e !important;
+    border: 1px solid rgba(255,255,255,0.18) !important;
+}
+[data-testid="stMultiSelect"] [data-baseweb="select"] * { color: #dceef8 !important; }
+[data-testid="stMultiSelect"] input { color: #eaf3fb !important; -webkit-text-fill-color: #eaf3fb !important; }
+[data-testid="stMultiSelect"] input::placeholder { color: #9db9cc !important; opacity: 1 !important; }
+[data-testid="stMultiSelect"] [class*="placeholder"] { color: #9db9cc !important; opacity: 1 !important; }
+[data-testid="stMultiSelect"] [data-baseweb="tag"] { background: rgba(9,132,227,0.30) !important; }
+[data-testid="stMultiSelect"] [data-baseweb="tag"] * { color: #eaf3fb !important; }
+[data-testid="stMultiSelect"] svg { fill: #9db9cc !important; }
+[data-baseweb="popover"] li, [data-baseweb="popover"] [role="option"], [data-baseweb="popover"] [role="option"] * { color: #dceef8 !important; }
+
+/* ── Open dropdown list (Segment, Required?, multiselect): the menu inside the popover is white by default, so the
+   pale option text was invisible on it. Give every layer a dark fill and keep the options bright. ── */
+[data-baseweb="popover"],
+[data-baseweb="popover"] > div,
+[data-baseweb="popover"] [data-baseweb="menu"],
+[data-baseweb="popover"] [role="listbox"],
+[data-baseweb="popover"] ul {
+    background: #12263e !important;
+}
+[data-baseweb="popover"] li,
+[data-baseweb="popover"] [role="option"] { background: #12263e !important; }
+[data-baseweb="popover"] li *,
+[data-baseweb="popover"] [role="option"] *,
+[data-baseweb="popover"] [data-baseweb="menu"] * { color: #eaf3fb !important; opacity: 1 !important; }
+[data-baseweb="popover"] li:hover,
+[data-baseweb="popover"] [role="option"]:hover,
+[data-baseweb="popover"] [role="option"][aria-selected="true"],
+[data-baseweb="popover"] li[aria-selected="true"] { background: rgba(9,132,227,0.30) !important; }
+[data-baseweb="popover"] hr, [data-baseweb="popover"] [role="separator"] { border-color: rgba(255,255,255,0.15) !important; background: rgba(255,255,255,0.15) !important; }
+
+/* ── Single selects (Pick a segment, Required?): same treatment as the multiselect ──
+   Measured: the visible box is the first child <div> of [data-baseweb="select"], with a light fill (240,242,246)
+   that hides the dark wrapper, and the page's pale text on it (1.1:1). */
+[data-testid="stSelectbox"] label, [data-testid="stSelectbox"] label * { color: #c4daea !important; }
+[data-testid="stSelectbox"] [data-baseweb="select"] > div {
+    background: #12263e !important;
+    border: 1px solid rgba(255,255,255,0.18) !important;
+}
+[data-testid="stSelectbox"] [data-baseweb="select"] * { color: #dceef8 !important; }
+[data-testid="stSelectbox"] input { color: #eaf3fb !important; -webkit-text-fill-color: #eaf3fb !important; }
+[data-testid="stSelectbox"] svg { fill: #9db9cc !important; }
+
+/* ── Pasted-text box ── */
+[data-testid="stTextArea"] textarea { color: #eaf3fb !important; }
+[data-testid="stTextArea"] textarea::placeholder { color: #8fb0c6 !important; opacity: 1 !important; }
+
+/* ── Download buttons (any nesting) ── */
+[data-testid="stDownloadButton"] button,
+.stDownloadButton button {
+    background: rgba(255,255,255,0.10) !important;
+    border: 1px solid rgba(255,255,255,0.25) !important;
+    border-radius: 8px !important;
+}
+[data-testid="stDownloadButton"] button:hover, .stDownloadButton button:hover { background: rgba(255,255,255,0.18) !important; }
+[data-testid="stDownloadButton"] button *, .stDownloadButton button * { color: #eaf3fb !important; font-weight: 600 !important; }
+
+/* ── Captions: brighter and a readable size ── */
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] *,
+.stCaption, .stCaption * { color: #b8d4e8 !important; opacity: 1 !important; font-size: 0.92rem !important; line-height: 1.5 !important; }
+
+/* ── Data table text and the tabs, expanders and metrics around it ── */
+[data-testid="stDataFrame"] { background: #0e1d32 !important; }
+[data-testid="stExpander"] summary, [data-testid="stExpander"] summary * { color: #d4e8f4 !important; }
+[data-testid="stMetric"] label, [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * { color: #9db9cc !important; }
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] * { color: #eaf3fb !important; }
+[data-testid="stTabs"] button, [data-testid="stTabs"] button * { color: #c4daea !important; }
+[data-testid="stTabs"] button[aria-selected="true"], [data-testid="stTabs"] button[aria-selected="true"] * { color: #ffffff !important; }
+
+/* ── Stronger versions of the caption and button-text rules ──
+   Measured in the running page: the base theme colours the <p> inside a caption (#4d7a96) and inside a button
+   with a more specific selector, so the rules above lost. These repeat them at the <p>, with the app container
+   in front to out-rank the base theme. */
+[data-testid="stApp"] [data-testid="stCaptionContainer"] p,
+[data-testid="stApp"] [data-testid="stCaptionContainer"] span,
+[data-testid="stApp"] .stCaption p {
+    color: #b8d4e8 !important; opacity: 1 !important; font-size: 0.92rem !important; line-height: 1.5 !important;
+}
+[data-testid="stApp"] [data-testid="stDownloadButton"] button p,
+[data-testid="stApp"] .stDownloadButton button p {
+    color: #eaf3fb !important; font-size: 0.9rem !important; font-weight: 600 !important;
+}
+
+/* ── Expanders: the title bar turns white when open, so keep it dark like the closed one ──
+   Measured: <summary> background rgb(248,249,251) with the page's pale title text on it (1.2:1). */
+[data-testid="stExpander"] details,
+[data-testid="stExpander"] details[open] { background: rgba(255,255,255,0.03) !important; border-color: rgba(255,255,255,0.10) !important; }
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] details[open] > summary,
+[data-testid="stExpander"] summary:hover {
+    background: #12263e !important;
+}
+[data-testid="stExpander"] summary:hover { background: #172f4d !important; }
+[data-testid="stExpander"] summary svg, [data-testid="stExpander"] summary [data-testid="stIconMaterial"] { color: #d4e8f4 !important; fill: #d4e8f4 !important; }
+
+/* ── Tooltips (the "?" help bubbles and the hover text on buttons) ──
+   They are drawn in a layer at the end of <body>, outside the app, with a white box. The paragraph colour meant for
+   the dark page reached them and made pale-blue text on white. Dark text on their white box is the right pairing. */
+[data-testid="stTooltipContent"],
+[data-testid="stTooltipContent"] *,
+[data-testid="stTooltipContent"] p,
+[data-baseweb="tooltip"] p,
+[data-baseweb="tooltip"] [data-testid="stMarkdownContainer"] p {
+    color: #1f2937 !important; opacity: 1 !important; font-size: 0.85rem !important; line-height: 1.45 !important;
+}
+"""
+)
+
 _PAGE_CSS = {
     "main": MAIN_CSS,
     "po": PO_CSS,
@@ -727,12 +886,13 @@ _PAGE_CSS = {
     "golive": MARKETPLACE_CSS,
     "soql": SOQL_CSS,
     "jira": JIRA_CSS,
+    "brd": JIRA_CSS,
     "home": HOME_CSS,
     "devconsole": DEVCONSOLE_CSS,
     "povalidation": POV_CSS,
     "povedi": POV_CSS,
     "pov": POV_CSS,
-    "tcr": DEVCONSOLE_CSS,
+    "edianalyzer": EDI_ANALYZER_CSS,
 }
 
 
@@ -809,14 +969,15 @@ RECENT_TOOLS = {
     "po": ("📄", "PO Processing Engine", "pages/PO_Processing_Engine.py"),
     "soql": ("🔍", "SOQL Builder", "pages/SOQL_Builder.py"),
     "jira": ("📊", "Jira Dashboard", "pages/Jira_Dashboard.py"),
-    "edi": ("🧾", "EDI Validator", "pages/EDI_Validator.py"),
+    "edi": ("🧾", "EDI Order Ops Tool", "pages/EDI_Validator.py"),
     "marketplace": ("✉️", "Marketplace Email", "pages/Marketplace_Email.py"),
     "golive": ("🎉", "Go-Live Congrats", "pages/Go_Live_Congrats.py"),
     "devconsole": ("💻", "Developer Console", "pages/Developer_Console.py"),
-    "povalidation": ("📑", "PO_Agent Validation", "pages/PO_Validation.py"),
-    "povedi": ("📨", "PO_EDI Validation", "pages/PO_Validation_EDI.py"),
-    "pov": ("🗂️", "PO Validation", "pages/PO_Validation_POV.py"),
-    "tcr": ("🧪", "Test Case Review", "pages/Test_Case_Review.py"),
+    "povalidation": ("📑", "PO Validation (+ JSON)", "pages/PO_Validation.py"),
+    "povedi": ("📨", "PO Validation (+ EDI 850)", "pages/PO_Validation_EDI.py"),
+    "pov": ("🗂️", "PO Validation (PO only)", "pages/PO_Validation_POV.py"),
+    "brd": ("📝", "BRD-Jira Validator", "pages/BRD_Jira_Validator.py"),
+    "edianalyzer": ("🔬", "EDI 850 Analyzer", "pages/EDI_Analyzer.py"),
 }
 
 SIDEBAR_RECENT = """
@@ -849,19 +1010,25 @@ def _record_visit(page: str, now: datetime = None) -> None:
     if page not in RECENT_TOOLS:
         return
     now = now or datetime.now()
-    entries = _load_recent()
-    if entries and entries[0]["key"] == page:
-        try:
-            if (now - datetime.fromisoformat(entries[0]["opened"])).total_seconds() < RECENT_MIN_GAP_SECONDS:
-                return
-        except ValueError:
-            pass
-    entries = [e for e in entries if e["key"] != page]
-    entries.insert(0, {"key": page, "opened": now.isoformat(timespec="seconds")})
     try:
         RECENT_FILE.parent.mkdir(exist_ok=True)
-        RECENT_FILE.write_text(json.dumps(entries[:RECENT_MAX], indent=2), encoding="utf-8")
-    except OSError:
+        # Every browser tab is its own session and several can record a visit at once. The read, the change and
+        # the write happen under one lock, and the file is replaced atomically, so no visit is lost and a reader
+        # never sees a half-written file.
+        with file_lock("recent_tools", timeout=5):
+            entries = _load_recent()
+            if entries and entries[0]["key"] == page:
+                try:
+                    if (now - datetime.fromisoformat(entries[0]["opened"])).total_seconds() < RECENT_MIN_GAP_SECONDS:
+                        return
+                except ValueError:
+                    pass
+            entries = [e for e in entries if e["key"] != page]
+            entries.insert(0, {"key": page, "opened": now.isoformat(timespec="seconds")})
+            tmp = RECENT_FILE.with_name(f"{RECENT_FILE.name}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(entries[:RECENT_MAX], indent=2), encoding="utf-8")
+            os.replace(tmp, RECENT_FILE)
+    except (OSError, LockTimeout):
         pass
 
 
@@ -892,6 +1059,55 @@ def _render_recent() -> None:
                 st.markdown(f'<div class="recent-date">{_date_label(entry["opened"])}</div>', unsafe_allow_html=True)
 
 
+# Opens the sidebar "Recent" links and the "← Home" link in a new tab, like the cards on Home, so a click never replaces
+# the tool the user is working in. Streamlit turns a click on its page links into in-tab navigation, so the click is
+# caught first (capture phase) and window.open is used instead. "← Home" uses a fixed window name, so clicking it
+# again brings the same Home tab forward instead of opening another. If a popup blocker refuses the open, the link
+# falls back to navigating the current tab, so a click never does nothing. The listener is kept on the main page
+# (window.parent) and replaced on each run, so they do not pile up.
+NEW_TAB_LINKS_JS = """
+<script>
+  (function () {
+    var host;
+    try { host = window.parent; host.document; } catch (e) { return; }
+    if (host.__ovSidebarHook) { host.document.removeEventListener("click", host.__ovSidebarHook, true); }
+    var hook = function (event) {
+      if (event.defaultPrevented || event.button !== 0) { return; }
+      var target = event.target;
+      if (!target || !target.closest) { return; }
+      var link = target.closest('.st-key-recent_tools [data-testid="stPageLink"] a, .st-key-back_home [data-testid="stPageLink"] a');
+      if (!link) { return; }
+      event.preventDefault();
+      event.stopPropagation();
+      var isHome = !!link.closest(".st-key-back_home");
+      var href = link.getAttribute("href");
+      if (isHome && !href) {
+        // Streamlit renders the link to the entry page (Home.py) with an empty href, which would resolve to the page
+        // we are on. Its own sidebar navigation carries Home's real URL, so take it from there.
+        var nav = [].slice.call(host.document.querySelectorAll('[data-testid="stSidebarNav"] a'))
+          .filter(function (a) { return /^home$/i.test((a.textContent || "").trim()); })[0];
+        href = nav ? nav.getAttribute("href") : new URL("./", host.location.href).pathname.replace(/[^/]*$/, "");
+      }
+      var url = new URL(href, host.location.href).href;
+      // Home has one window, and so does every tool page: opening a page again goes to the tab it already has.
+      var opened = host.open(url, isHome ? "ovHome" : "ovPage_" + new URL(url).pathname.replace(/[^A-Za-z0-9_]/g, "_"));
+      // Blocked: go there in this tab instead. This script runs in a sandboxed component iframe that is not allowed to
+      // navigate the page above it (location.assign throws a SecurityError), so an anchor is created in the top
+      // document and clicked: that is a navigation by the page itself, which the sandbox does not restrict.
+      if (!opened) {
+        var go = host.document.createElement("a");
+        go.href = url; go.target = "_self"; go.rel = "noopener"; go.style.display = "none";
+        host.document.body.appendChild(go); go.click(); go.remove();
+      }
+      else { try { opened.focus(); } catch (e) { /* the browser decides */ } }
+    };
+    host.__ovSidebarHook = hook;
+    host.document.addEventListener("click", hook, true);
+  })();
+</script>
+"""
+
+
 def apply_theme(page: str) -> None:
     """Inject a page's stylesheet. Call after st.set_page_config().
 
@@ -907,3 +1123,9 @@ def apply_theme(page: str) -> None:
             st.page_link("Home.py", label="← Home")
         _record_visit(page)
     _render_recent()
+    components.html(NEW_TAB_LINKS_JS, height=0)
+    if tab_guard.is_guarded(page):
+        # One open tab per tool page: a second tab on the same page is covered by a notice until the first is closed.
+        components.html(tab_guard.script(page, RECENT_TOOLS[page][1]), height=0)
+    elif page == "home":
+        components.html(tab_guard.HOME_SCRIPT, height=0)     # Home owns its window name; see tab_guard.HOME_SCRIPT

@@ -1,0 +1,239 @@
+/* Dark ProdOps theme for the embedded BRD-Jira Validator.
+ * Applies only inside an iframe (script in index.html adds html.embedded), so the standalone
+ * page (python3 main.py) stays light. Same navy palette as the rest of the Order Validation app
+ * (theme.py) and the same approach as jira-dashboard/static/dark.css.
+ * If style.css changes, edit the affected rule here. */
+
+/* ── Palette: remap the variables style.css is built on ── */
+html.embedded {
+  color-scheme: dark;
+  --surface: #112238;
+  --bg: #0c1929;
+  --border: rgba(255,255,255,0.10);
+  --text: #e8f4fc;
+  --text-muted: #9db9cc;
+  --primary: #6aa8ff;
+  --blue: #6aa8ff;
+  --blue-bg: rgba(96,165,250,0.16);
+  --green: #4ade80;
+  --green-bg: rgba(74,222,128,0.14);
+  --yellow: #fbbf24;
+  --yellow-bg: rgba(251,191,36,0.16);
+  --red: #f87171;
+  --red-bg: rgba(248,113,113,0.16);
+  --grey: #9db9cc;
+  --grey-bg: rgba(255,255,255,0.07);
+  --shadow: 0 1px 3px rgba(0,0,0,.35);
+  --shadow-lg: 0 10px 25px rgba(0,0,0,.5);
+}
+html.embedded body { background: #0c1929; color: #e8f4fc; }
+html.embedded a { color: #7dd3fc; }
+html.embedded select option { background: #112238; color: #e8f4fc; }
+html.embedded ::-webkit-scrollbar { width: 5px; height: 5px; }
+html.embedded ::-webkit-scrollbar-track { background: rgba(255,255,255,0.04); }
+html.embedded ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 4px; }
+
+/* ── Landing ── */
+html.embedded .header { background: linear-gradient(135deg, #091d36 0%, #0d2a50 55%, #0e3868 100%); border-bottom: 1px solid rgba(255,255,255,0.08); }
+html.embedded .header p { color: #9db9cc; }
+html.embedded .card { background: #112238; border-color: rgba(255,255,255,0.10); }
+html.embedded .text-input { background: #12263e; border-color: rgba(255,255,255,0.13); color: #dceef8; }
+html.embedded .text-input::placeholder { color: #6a8fa8; }
+html.embedded .text-input:focus { border-color: #6aa8ff; box-shadow: 0 0 0 3px rgba(96,165,250,0.18); }
+html.embedded .tab-bar { background: #0c1929; }
+html.embedded .tab.active { background: #12263e; color: #6aa8ff; }
+html.embedded .btn-primary { background: linear-gradient(135deg, #0c55a0 0%, #0984e3 100%); color: #fff; }
+html.embedded .btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, #1065b4 0%, #1a95f5 100%); }
+html.embedded .btn-ghost { color: #c4daea; border-color: rgba(255,255,255,0.14); }
+html.embedded .btn-ghost:hover { background: rgba(255,255,255,0.07); }
+html.embedded .drop-zone:hover, html.embedded .drop-zone.dragover { background: rgba(96,165,250,0.12); }
+html.embedded .progress-wrap { border-color: rgba(96,165,250,0.35); }
+html.embedded .spinner { border-color: rgba(96,165,250,0.30); border-top-color: #6aa8ff; }
+html.embedded .error-banner { border-color: rgba(248,113,113,0.45); }
+
+/* ── App layout ── */
+html.embedded .sidebar { background: #091d36; border-right: 1px solid rgba(255,255,255,0.08); }
+html.embedded .sidebar-brand-sub, html.embedded .sidebar-section-label { color: #6a8fa8; }
+html.embedded .sidebar-item { color: #b8d4e8; }
+html.embedded .jira-lookup-input { background: #12263e; border-color: rgba(255,255,255,0.13); color: #dceef8; }
+html.embedded .content-wrap { background: #0c1929; }
+html.embedded .content-header { background: #112238; border-bottom-color: rgba(255,255,255,0.10); }
+html.embedded .content-title { color: #e8f4fc; }
+html.embedded .content-subtitle { color: #9db9cc; }
+html.embedded .search-input { background: #12263e; border-color: rgba(255,255,255,0.13); color: #dceef8; }
+html.embedded .search-input:focus { background: #152c47; border-color: #6aa8ff; }
+html.embedded .engine-badge-app { background: rgba(255,255,255,0.07); color: #9db9cc; }
+html.embedded .filter-row { border-top-color: rgba(255,255,255,0.08); }
+html.embedded .filter-label, html.embedded .filter-count-text { color: #9db9cc; }
+html.embedded .pill { background: #12263e; border-color: rgba(255,255,255,0.14); color: #b8d4e8; }
+html.embedded .pill:hover { border-color: #6aa8ff; color: #6aa8ff; }
+html.embedded .pill.active { background: #0984e3; border-color: #0984e3; color: #fff; }
+html.embedded .count-bar { background: #112238; border-bottom-color: rgba(255,255,255,0.10); }
+html.embedded .vc-green { color: #4ade80; }
+html.embedded .vc-yellow { color: #fbbf24; }
+html.embedded .vc-red { color: #f87171; }
+html.embedded .vc-grey { color: #9db9cc; }
+html.embedded .vc-blue { color: #6aa8ff; }
+
+/* ── Requirements table ── */
+html.embedded .req-table { background: #112238; border-color: rgba(255,255,255,0.10); }
+html.embedded .req-table th { background: #0e1d32; color: #7f9db3; border-bottom-color: rgba(255,255,255,0.10); }
+html.embedded .req-table td { border-bottom-color: rgba(255,255,255,0.07); }
+html.embedded .req-table tbody tr:hover { background: rgba(255,255,255,0.04); }
+html.embedded .req-text { color: #e8f4fc; }
+html.embedded .req-id { color: #6aa8ff; }
+html.embedded .jira-id-chip { color: #fdba74; background: rgba(251,146,60,0.14); border-color: rgba(251,146,60,0.40); }
+html.embedded .jira-id-chip:hover { background: rgba(251,146,60,0.24); }
+html.embedded .no-jira-text, html.embedded .more-issues, html.embedded .expand-arrow { color: #7f9db3; }
+html.embedded .val-dot.val-NO_JIRA { background: #4d6a82; }
+html.embedded .priority-must { background: rgba(248,113,113,0.16); color: #f87171; }
+html.embedded .priority-should { background: rgba(251,146,60,0.16); color: #fb923c; }
+html.embedded .priority-nice { color: #6aa8ff; }
+html.embedded .bstatus-incomplete { background: rgba(251,146,60,0.16); color: #fb923c; }
+html.embedded .bstatus-deferred { background: rgba(167,139,250,0.16); color: #a78bfa; }
+html.embedded .bstatus-cancelled { background: rgba(255,255,255,0.07); color: #7f9db3; }
+
+/* ── Inline accordion ── */
+html.embedded .accordion-open td { background: rgba(96,165,250,0.10) !important; }
+html.embedded .accordion-detail-row td { border-bottom-color: #3b82f6 !important; }
+html.embedded .acc-panel { background: #0e1d32; border-top-color: rgba(96,165,250,0.30); }
+html.embedded .acc-field { border-bottom-color: rgba(255,255,255,0.08); }
+html.embedded .acc-field-label, html.embedded .acc-jira-title { color: #9db9cc; }
+html.embedded .acc-field-value { color: #e8f4fc; }
+html.embedded .acc-meta-row { background: #112238; }
+html.embedded .acc-meta-item { border-right-color: rgba(255,255,255,0.10); }
+html.embedded .acc-issues { background: rgba(248,113,113,0.10); border-color: rgba(248,113,113,0.40); }
+html.embedded .acc-jira-section { border-top-color: rgba(255,255,255,0.10); }
+
+/* ── Compare columns / drawer ── */
+html.embedded .compare-col-header.brd, html.embedded .brd-hdr { background: rgba(96,165,250,0.14); color: #6aa8ff; }
+html.embedded .compare-col-header.jira, html.embedded .jira-hdr { background: rgba(74,222,128,0.12); color: #4ade80; }
+html.embedded .compare-col-header.parent { background: rgba(167,139,250,0.14); color: #a78bfa; }
+html.embedded .gaps-hdr { background: rgba(251,146,60,0.14); color: #fb923c; }
+html.embedded .compare-drawer-inner { background: #112238; }
+html.embedded .compare-drawer-header { background: #091d36; }
+html.embedded .compare-breakdown { background: #0e1d32; }
+html.embedded .match-found { background: rgba(74,222,128,0.10); }
+html.embedded .cmp-field-label { color: #9db9cc; border-bottom-color: rgba(255,255,255,0.10); }
+html.embedded .issue-MISSING { background: rgba(248,113,113,0.16); color: #f87171; }
+html.embedded .issue-CONTRADICTION { background: rgba(251,191,36,0.16); color: #fbbf24; }
+html.embedded .issue-PARENT_CONFLICT { background: rgba(232,121,249,0.16); color: #e879f9; }
+html.embedded .issue-INCOMPLETE { background: rgba(56,189,248,0.16); color: #38bdf8; }
+html.embedded mark.hl-matched { background: rgba(74,222,128,0.28); color: #bbf7d0; }
+html.embedded mark.hl-missing { background: rgba(248,113,113,0.30); color: #fecaca; }
+html.embedded .gap-extra-title { color: #a78bfa; }
+html.embedded .gap-issues-title { color: #fbbf24; }
+html.embedded .gap-deviated-title { color: #fbbf24; }
+html.embedded .gap-extra { background: rgba(167,139,250,0.16); color: #a78bfa; }
+html.embedded .req-status-summary { background: #0e1d32; }
+html.embedded .req-status-matched { color: #4ade80; }
+html.embedded .req-status-deviated { color: #fbbf24; }
+html.embedded .req-missing { background: rgba(248,113,113,0.14); color: #fecaca; }
+html.embedded .req-deviated { background: rgba(251,191,36,0.12); color: #fde68a; }
+html.embedded .req-label-matched { background: rgba(74,222,128,0.16); color: #4ade80; }
+html.embedded .req-label-deviated { background: rgba(251,191,36,0.16); color: #fbbf24; }
+html.embedded .sent-matched { background: rgba(74,222,128,0.10); }
+html.embedded .sent-deviated, html.embedded .sent-partial { background: rgba(251,191,36,0.10); }
+html.embedded .sent-missing { background: rgba(248,113,113,0.10); }
+
+/* ── QA lead features ── */
+html.embedded .btn-rtm { background: #0c55a0; }
+html.embedded .btn-rtm:hover { background: #1065b4; }
+html.embedded .signoff-progress-wrap { background: #0e1d32; }
+html.embedded .signoff-progress-track { background: rgba(255,255,255,0.10); }
+html.embedded .qa-analysis-bar { background: rgba(56,189,248,0.10); border-bottom-color: rgba(56,189,248,0.35); }
+html.embedded .qa-badge-label { color: #9db9cc; }
+html.embedded .tb-testable, html.embedded .acg-ok, html.embedded .so-passed { background: rgba(74,222,128,0.16); color: #4ade80; }
+html.embedded .tb-needs, html.embedded .acg-weak, html.embedded .so-planned { background: rgba(251,191,36,0.16); color: #fbbf24; }
+html.embedded .tb-untestable, html.embedded .acg-no, html.embedded .so-blocked { background: rgba(248,113,113,0.16); color: #f87171; }
+html.embedded .acg-mis { background: rgba(251,146,60,0.16); color: #fb923c; }
+html.embedded .acg-na, html.embedded .so-default { background: rgba(255,255,255,0.07); color: #9db9cc; }
+html.embedded .so-testing { background: rgba(96,165,250,0.16); color: #6aa8ff; }
+html.embedded .signoff-select { border-color: rgba(255,255,255,0.18); }
+html.embedded .tb-issues-bar { background: rgba(251,191,36,0.08); border-bottom-color: rgba(251,191,36,0.30); }
+html.embedded .tb-issues-title { color: #fbbf24; }
+html.embedded .tb-issue-chip { background: rgba(251,191,36,0.14); color: #fde68a; border-color: rgba(251,191,36,0.35); }
+html.embedded .scenarios-section { border-top-color: rgba(255,255,255,0.10); }
+html.embedded .scenarios-title { color: #c4daea; }
+html.embedded .sc-positive .sc-group-title { background: rgba(74,222,128,0.12); color: #4ade80; }
+html.embedded .sc-negative .sc-group-title { background: rgba(248,113,113,0.12); color: #f87171; }
+html.embedded .sc-edge .sc-group-title { background: rgba(96,165,250,0.14); color: #6aa8ff; }
+html.embedded .sc-item { border-bottom-color: rgba(255,255,255,0.07); }
+html.embedded .sc-steps { color: #c4daea; }
+html.embedded .sc-expected { color: #4ade80; }
+
+/* ── BRD version diff ── */
+html.embedded .diff-input-ver-label { color: #9db9cc; }
+html.embedded .diff-arrow-col { color: #7f9db3; }
+html.embedded .diff-layout { background: #0c1929; }
+html.embedded .diff-page-header { background: #091d36; }
+html.embedded .diff-summary-bar, html.embedded .diff-filter-row { background: #112238; border-bottom-color: rgba(255,255,255,0.10); }
+html.embedded .ds-changed { background: rgba(251,191,36,0.16); color: #fbbf24; border-color: rgba(251,191,36,0.40); }
+html.embedded .ds-added { background: rgba(74,222,128,0.14); color: #4ade80; border-color: rgba(74,222,128,0.40); }
+html.embedded .ds-removed { background: rgba(248,113,113,0.16); color: #f87171; border-color: rgba(248,113,113,0.40); }
+html.embedded .ds-unchanged { background: rgba(255,255,255,0.07); color: #9db9cc; border-color: rgba(255,255,255,0.14); }
+html.embedded .ds-jira, html.embedded .diff-jira-tag { background: rgba(96,165,250,0.14); color: #6aa8ff; border-color: rgba(96,165,250,0.35); }
+html.embedded .diff-jira-tag-muted { background: rgba(255,255,255,0.07); color: #7f9db3; border-color: rgba(255,255,255,0.12); }
+html.embedded .diff-ftab { background: #12263e; border-color: rgba(255,255,255,0.14); color: #b8d4e8; }
+html.embedded .diff-ftab:hover { background: #172f4d; }
+html.embedded .diff-ftab.active { background: #0984e3; border-color: #0984e3; color: #fff; }
+html.embedded .diff-group-label { color: #9db9cc; }
+html.embedded .diff-card { background: #112238; }
+html.embedded .diff-card-changed { border-color: rgba(251,191,36,0.40); }
+html.embedded .diff-card-added { border-color: rgba(74,222,128,0.40); }
+html.embedded .diff-card-removed { border-color: rgba(248,113,113,0.40); }
+html.embedded .diff-card-unchanged { border-color: rgba(255,255,255,0.10); }
+html.embedded .diff-card-hdr { background: rgba(255,255,255,0.03); border-bottom-color: rgba(255,255,255,0.08); }
+html.embedded .diff-card-changed .diff-card-hdr { background: rgba(251,191,36,0.10); border-bottom-color: rgba(251,191,36,0.30); }
+html.embedded .diff-card-added .diff-card-hdr { background: rgba(74,222,128,0.10); border-bottom-color: rgba(74,222,128,0.30); }
+html.embedded .diff-card-removed .diff-card-hdr { background: rgba(248,113,113,0.10); border-bottom-color: rgba(248,113,113,0.30); }
+html.embedded .diff-card-section { color: #e8f4fc; }
+html.embedded .diff-field-row { border-color: rgba(255,255,255,0.10); }
+html.embedded .diff-field-name { background: #0e1d32; color: #9db9cc; border-bottom-color: rgba(255,255,255,0.08); }
+html.embedded .diff-field-old { background: rgba(248,113,113,0.10); border-bottom-color: rgba(248,113,113,0.25); }
+html.embedded .diff-field-new { background: rgba(74,222,128,0.10); }
+html.embedded .was-badge { background: rgba(248,113,113,0.35); color: #fecaca; }
+html.embedded .now-badge { background: rgba(74,222,128,0.35); color: #bbf7d0; }
+html.embedded del.d-del { background: rgba(248,113,113,0.25); color: #fecaca; }
+html.embedded ins.d-ins { background: rgba(74,222,128,0.25); color: #bbf7d0; }
+html.embedded .diff-empty-val { color: #7f9db3; }
+html.embedded .diff-card-text { color: #c4daea; }
+html.embedded .diff-removed-text { color: #f87171; }
+
+/* ── Requirement breakdown (bottom of the comparison panel) ──
+ * The container has an inline light background (#f8fafc), so it needs !important. Row text is set
+ * explicitly and the status tints are kept faint so the text, not the color, carries each row. */
+html.embedded #cmp-breakdown { background: #0e1d32 !important; border-top-color: rgba(255,255,255,0.10) !important; }
+html.embedded .breakdown-title { color: #9db9cc; }
+html.embedded .sent-row { border: 1px solid rgba(255,255,255,0.06); }
+html.embedded .sent-text { color: #e8f4fc; }
+html.embedded .sent-matched { background: rgba(74,222,128,0.06); border-left: 3px solid rgba(74,222,128,0.55); }
+html.embedded .sent-deviated, html.embedded .sent-partial { background: rgba(251,191,36,0.06); border-left: 3px solid rgba(251,191,36,0.55); }
+html.embedded .sent-missing { background: rgba(248,113,113,0.07); border-left: 3px solid rgba(248,113,113,0.60); }
+
+/* ── Inline styles written by index.html / app.js ── */
+html.embedded #compare-panel > div { background: #112238 !important; }
+html.embedded [style*="background:#f8fafc"], html.embedded [style*="background:#f1f5f9"] { background: #0e1d32 !important; }
+html.embedded #cmp-header { background: #091d36 !important; }
+html.embedded #compare-panel [style*="border-bottom:1px solid #e2e8f0"],
+html.embedded #compare-panel [style*="border-right:1px solid #e2e8f0"] { border-color: rgba(255,255,255,0.10) !important; }
+html.embedded [style*="background:#eff6ff"] { background: rgba(96,165,250,0.14) !important; color: #6aa8ff !important; }
+html.embedded [style*="background:#f0fdf4"] { background: rgba(74,222,128,0.12) !important; color: #4ade80 !important; }
+html.embedded [style*="background:#fff7ed"] { background: rgba(251,146,60,0.14) !important; color: #fb923c !important; }
+html.embedded [style*="background:#fee2e2"] { background: rgba(248,113,113,0.16) !important; color: #fca5a5 !important; }
+html.embedded [style*="color:#7f1d1d"] { color: #fca5a5 !important; }
+html.embedded [style*="border-top:1px solid #e2e8f0"], html.embedded [style*="border-bottom:1px solid #e2e8f0"] { border-color: rgba(255,255,255,0.10) !important; }
+html.embedded [style*="color:#64748b"], html.embedded [style*="color:#6b7280"],
+html.embedded [style*="color:#94a3b8"], html.embedded [style*="color:#9ca3af"] { color: #9db9cc !important; }
+html.embedded [style*="color:#2563eb"] { color: #6aa8ff !important; }
+
+/* ── Expected vs Actual ── (colours come from the remapped variables; only the surfaces need help) */
+html.embedded .ea-scroll { border-color: rgba(255,255,255,0.10); background: #0c1929; }
+html.embedded .ea-table th { background: #112238; color: #9db9cc; border-bottom-color: rgba(255,255,255,0.10); }
+html.embedded .ea-table td { color: #e8f4fc; border-bottom-color: rgba(255,255,255,0.07); }
+html.embedded .ea-matched { background: rgba(74,222,128,0.04); }
+html.embedded .ea-deviated { background: rgba(251,191,36,0.05); }
+html.embedded .ea-missing { background: rgba(248,113,113,0.06); }
+html.embedded .ea-source, html.embedded .ea-none, html.embedded .ea-summary, html.embedded .ea-note, html.embedded .ea-gap-label { color: #9db9cc; }
+html.embedded .ea-chip { background: rgba(248,113,113,0.16); color: #fca5a5; }
+html.embedded .ea-chip-num { border-color: rgba(248,113,113,0.55); }

@@ -60,9 +60,9 @@ APP_URL="http://localhost:$STREAMLIT_PORT"
 STREAMLIT_PID=""
 OPENER_PID=""
 
-# Close browser tabs showing this app, including the tabs its pages open in a new
-# window ("Open in a new tab" on the PO Processing Engine and SOQL Builder pages
-# points at those tools' own ports, not at the Streamlit port).
+# Close browser tabs showing this app. Every tool opens in its own tab at a path on the Streamlit port
+# (for example http://localhost:8501/EDI_Analyzer), which the prefix match below covers. The tools' own ports are
+# included too: "Open in a new tab" on the SOQL Builder page points at the tool's port, not the Streamlit port.
 # macOS only; Chrome, Brave, Edge, Safari. Only touches browsers that are already
 # running, and only tabs whose URL starts with one of the prefixes below.
 PO_ENGINE_PORT="${PO_ENGINE_PORT:-8012}"

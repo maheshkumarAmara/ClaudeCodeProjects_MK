@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JSON Editor — PO Processing Engine</title>
+    <link rel="stylesheet" href="/static/style.css?v=17">
+    <link rel="stylesheet" href="/static/json_editor.css?v=2">
+</head>
+<body>
+    <main class="container">
+        <header class="app-header">
+            <div class="app-header-icon">🧩</div>
+            <div class="app-header-text">
+                <h1>JSON Editor</h1>
+                <p>View and edit any JSON as a tree, as text or as a flow chart. Nothing here is sent anywhere: the JSON stays in your browser.</p>
+            </div>
+            <div class="app-header-tags">
+                <a class="app-tag" id="back-link" href="/">&larr; Back to PO Processing Engine</a>
+            </div>
+        </header>
+
+        <section class="card json-editor-panel">
+            <div id="json-status-line"></div>
+
+            <div id="json-empty-state" class="hidden">
+                <p class="card-title">Load JSON</p>
+                <label id="json-drop" class="drop-zone" for="json-file">
+                    <strong id="json-drop-title">Drop a JSON file here or click to choose</strong>
+                    <span>One .json file, up to 20 MB.</span>
+                    <input id="json-file" type="file" accept="application/json,.json,text/plain" hidden>
+                </label>
+                <p class="json-or">or paste JSON</p>
+                <textarea id="json-paste-input" spellcheck="false" placeholder="Paste any JSON here…"></textarea>
+                <div class="json-toolbar">
+                    <button id="json-load-btn" type="button">Load</button>
+                </div>
+            </div>
+
+            <div id="json-editor-body" class="hidden">
+                <div class="json-toolbar">
+                    <button id="json-view-tree-btn" type="button">Tree</button>
+                    <button id="json-view-text-btn" type="button" class="secondary">Text</button>
+                    <button id="json-view-flowchart-btn" type="button" class="secondary">Flow Chart</button>
+                    <span class="muted json-sep">|</span>
+                    <input id="json-search-input" type="text" placeholder="Search keys/values…" autocomplete="off">
+                    <button id="json-expand-all-btn" type="button" class="secondary">Expand All</button>
+                    <button id="json-collapse-all-btn" type="button" class="secondary">Collapse All</button>
+                    <button id="json-format-btn" type="button" class="secondary hidden">Format</button>
+                    <button id="json-copy-btn" type="button" class="secondary">Copy JSON</button>
+                    <button id="json-new-btn" type="button" class="secondary">Load another</button>
+                </div>
+                <div id="json-tree-view" class="json-tree-view"></div>
+                <div id="json-text-view" class="hidden">
+                    <textarea id="json-text-area" spellcheck="false"></textarea>
+                </div>
+                <div id="json-flowchart-view" class="json-flowchart-view hidden">
+                    <div class="flowchart-zoom-controls">
+                        <button id="flowchart-zoom-out-btn" type="button" class="secondary" title="Zoom out">−</button>
+                        <button id="flowchart-zoom-reset-btn" type="button" class="secondary" title="Reset zoom">Reset</button>
+                        <button id="flowchart-zoom-in-btn" type="button" class="secondary" title="Zoom in">+</button>
+                        <button id="flowchart-download-pdf-btn" type="button" class="secondary" title="Download diagram as PDF">Download PDF</button>
+                    </div>
+                    <div id="json-flowchart-canvas-wrap" class="json-flowchart-canvas-wrap"></div>
+                </div>
+            </div>
+        </section>
+    </main>
+    <script src="/static/json_editor.js?v=2"></script>
+    <script>
+        // Opens in its own tab from the PO Processing Engine; "back" closes it so the original tab
+        // is shown again. Falls back to a normal navigation if the browser won't close the tab.
+        document.getElementById("back-link").addEventListener("click", function (event) {
+            if (!window.opener || window.opener.closed) return;
+            event.preventDefault();
+            try { window.opener.focus(); } catch (e) { /* cross-window focus can be blocked */ }
+            window.close();
+            setTimeout(function () { window.location.href = "/"; }, 150);
+        });
+    </script>
+</body>
+</html>

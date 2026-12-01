@@ -28,8 +28,6 @@ Text is normalised: the source's U+037E (Greek question mark) becomes ";".
 import re
 from pathlib import Path
 
-import pdfplumber
-
 from pdf_engine.extractor import open_pdf
 
 LINE_TOLERANCE = 2.0

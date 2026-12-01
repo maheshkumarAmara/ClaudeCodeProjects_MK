@@ -24,8 +24,6 @@ registration, the "Phone / Email" footer line) is not loaded.
 import re
 from pathlib import Path
 
-import pdfplumber
-
 from pdf_engine.extractor import open_pdf
 
 LINE_TOLERANCE = 2.0

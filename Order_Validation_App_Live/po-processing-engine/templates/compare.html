@@ -59,9 +59,34 @@
                         <button type="button" class="secondary" data-filter="mismatch">Mismatched</button>
                         <button type="button" class="secondary" data-filter="only_pdf">Only in PDF</button>
                         <button type="button" class="secondary" data-filter="only_json">Only in JSON</button>
+                        <button type="button" class="secondary" data-filter="pdf_unchecked">Must - not checked in PDF</button>
                     </div>
                     <button id="cmp-download" type="button" class="secondary">Download CSV</button>
                 </div>
+            </div>
+
+            <div class="card" id="cmp-coverage-card" hidden>
+                <div class="compare-results-head">
+                    <p class="card-title">Fields this distributor's layout should fill <span id="cmp-coverage-count" class="compare-count"></span></p>
+                </div>
+                <p id="cmp-coverage-note" class="compare-hint" hidden></p>
+                <div id="cmp-coverage-summary" class="compare-summary"></div>
+                <div class="table-wrap">
+                    <table class="line-items-table compare-table">
+                        <thead>
+                            <tr><th>Field</th><th>Requirement</th><th>Result</th><th>Comments</th></tr>
+                        </thead>
+                        <tbody id="cmp-coverage-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card" id="cmp-checksum-card" hidden>
+                <div class="compare-results-head">
+                    <p class="card-title">Do the lines add up to the printed total? <span id="cmp-checksum-count" class="compare-count"></span></p>
+                </div>
+                <p id="cmp-checksum-note" class="compare-hint" hidden></p>
+                <div id="cmp-checksum-summary" class="compare-summary"></div>
             </div>
 
             <div class="card" id="cmp-header-card" hidden>
@@ -103,7 +128,7 @@
             </div>
         </section>
     </main>
-    <script src="/static/compare.js?v=9"></script>
+    <script src="/static/compare.js?v=11"></script>
     <script>
         // This page opens in its own tab from the PO Processing Engine. Going "back" closes this tab
         // so the original engine tab is shown again, instead of opening a second engine tab. If the

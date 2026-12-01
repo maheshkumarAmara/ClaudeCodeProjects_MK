@@ -25,7 +25,6 @@ Behaviours worth knowing:
 """
 
 import io
-import re
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -402,14 +401,21 @@ def _draw_total_row(c, top: float, total: Decimal, fields: dict, cols=None) -> N
     bottom = top + TOTAL_ROW_HEIGHT - RULE_THIN
     _hrule(c, top)
     _hrule(c, bottom)
-    quote = str(fields.get("quote_number") or "").strip()
-    legal_date = _legal_date(fields)
-    legal = f"<Networld Corporation> ACCEPTS ALL ADDITIONAL TERMS ON <{quote}> DATED <{legal_date}>" if quote else ""
+    legal = legal_terms_text(fields)
     # The template prints the legal-terms line in red.
     _text(c, LEGAL_X, top + LEGAL_TEXT_OFFSET, legal, bold=True, color=RED, max_width=595.0 - LEGAL_X - 4.0)
     amount_left, amount_right = cols.boxes["amount"]
     _text(c, amount_left - TOTAL_LABEL_PAD, top + LEGAL_TEXT_OFFSET, "Total", bold=True, align="right")
     _text(c, amount_right - AMOUNT_PAD, top + LEGAL_TEXT_OFFSET, base._money(total), bold=True, align="right")
+
+
+def legal_terms_text(fields: dict) -> str:
+    """The red legal-terms line. CONTINGENCY_NOTE is free text: whatever the user supplied prints, and
+    nothing when they cleared it. A request without the field builds the line from the quote number."""
+    if "contingency_note" in fields:
+        return str(fields.get("contingency_note") or "").strip()
+    quote = str(fields.get("quote_number") or "").strip()
+    return f"<Networld Corporation> ACCEPTS ALL ADDITIONAL TERMS ON <{quote}> DATED <{_legal_date(fields)}>" if quote else ""
 
 
 def _legal_date(fields: dict) -> str:
