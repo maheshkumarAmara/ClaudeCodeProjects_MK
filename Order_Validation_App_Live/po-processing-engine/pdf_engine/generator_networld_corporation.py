@@ -51,7 +51,6 @@ from pdf_engine.common import add_links, column_boxes, order_columns, untouched_
 from pdf_engine.extractor import find_template_path
 from pdf_engine.generator import _render_overlay
 from pdf_engine.paginate import _to_decimal, wrap_text
-from sandbox_email import sandbox_text
 
 SLUG = "Networld Corporation"
 
@@ -521,7 +520,6 @@ def generate_networld_corporation_po(fields: dict, line_items: list[dict], colum
     writer = PdfWriter()
     for number, spec in enumerate(pages, start=1):
         links: list = []
-        grid_top = ROW_TOP0
         grid_bottom = spec["cursor"]
         total_top = grid_bottom
         # The block keeps its template distance below the Total row, so it moves by

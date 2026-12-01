@@ -272,8 +272,6 @@ def bk_compare_prf_bli(bli, all_rev_blis):
     gross_eq_net("Net New/Expansion TCV",    *gross_map["Net New/Expansion TCV"])
     gross_eq_net("Net Subsumed Renewal TCV", *gross_map["Net Subsumed Renewal TCV"])
 
-    oli_tcv = None
-    ratio_acv = bk_safe_div(rev_sum("Gross_ACV_Amount__c"), oli_tcv)
     sf_val = bli.get("Gross_ACV_Amount__c")
     results.append(bk_row("Gross ACV Amount", "Gross_ACV_Amount__c", "Formula",
                            "Total_Price__c * (SUM Revenue BLI Gross ACV / OLI TCV Amount)",

@@ -1040,6 +1040,21 @@ table.query-plan-table td {
   font-size: 12px;
 }
 
+/* Serial number of a tree row: a fixed-width, right-aligned gutter. Not selectable, so copying text
+   from the tree does not pick the numbers up. */
+.json-serial {
+  flex: 0 0 auto;
+  box-sizing: content-box;
+  min-width: calc(var(--serial-ch, 3) * 1ch);
+  margin-right: 6px;
+  padding-right: 8px;
+  border-right: 1px solid var(--border);
+  text-align: right;
+  color: var(--gutter-text);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
 .json-key {
   flex: 0 0 auto;
 }

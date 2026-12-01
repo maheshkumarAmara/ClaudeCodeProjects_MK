@@ -28,8 +28,6 @@ serial number, EU number) so nothing printed is lost.
 import re
 from pathlib import Path
 
-import pdfplumber
-
 from pdf_engine.extractor import open_pdf
 
 # --- The sample's character grid --------------------------------------------------
@@ -178,6 +176,16 @@ def _parse_special_lines(blocks: list[list[str]]) -> dict[str, str]:
     ) else ""
     match = re.search(r"(Q-\d+)\s+DATED\s+(\S+)", sentence)
     values["quote_date"] = match.group(2) if match else ""
+    # The sentence's printed rows, one per line ("INGRAM MICRO ACCEPTS ALL" / " ADDITIONAL TERMS ON RUBRIK QUO" /
+    # "TE #" / " Q-881858 DATED 05/18/2026"): the form's starting CONTINGENCY_NOTE, edited or cleared there.
+    if "INGRAM MICRO ACCEPTS ALL" in lines:
+        start = lines.index("INGRAM MICRO ACCEPTS ALL")
+        rows = [ln.rstrip() for ln in lines[start:]]
+        while rows and not rows[-1].strip():
+            rows.pop()
+        values["contingency_note"] = "\n".join(rows)
+    else:
+        values["contingency_note"] = ""
     return values
 
 
@@ -264,6 +272,13 @@ def _parse_items(blocks: list[list[str]]) -> tuple[list[dict], dict[str, str]]:
     return items, end_user
 
 
+def _mail_value(text: str, keyword: str) -> str:
+    """Value after the label; some PDFs print the mail header without the colon."""
+    if ":" in text:
+        return text.split(":", 1)[1].strip()
+    return text[len(keyword) :].strip()
+
+
 def _parse_closing(page: list[str]) -> dict[str, str]:
     values = {"authorized_by": "", "mail_from": "", "mail_to": "", "mail_bcc": "", "mail_subject": ""}
     for row in page:
@@ -271,13 +286,13 @@ def _parse_closing(page: list[str]) -> dict[str, str]:
         if text.startswith("AUTHORIZED BY:"):
             values["authorized_by"] = text[len("AUTHORIZED BY:") :].strip()
         elif text.startswith("FROM"):
-            values["mail_from"] = text.split(":", 1)[1].strip()
+            values["mail_from"] = _mail_value(text, "FROM")
         elif text.startswith("TO ") or text.startswith("TO:"):
-            values["mail_to"] = text.split(":", 1)[1].strip()
+            values["mail_to"] = _mail_value(text, "TO")
         elif text.startswith("BCC"):
-            values["mail_bcc"] = text.split(":", 1)[1].strip()
+            values["mail_bcc"] = _mail_value(text, "BCC")
         elif text.startswith("SUBJECT"):
-            values["mail_subject"] = text.split(":", 1)[1].strip()
+            values["mail_subject"] = _mail_value(text, "SUBJECT")
     return values
 
 

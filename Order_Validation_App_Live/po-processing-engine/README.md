@@ -61,6 +61,18 @@ PDF columns the form has no key for travel beside a related one (Innocom's Excha
 
 Known limitations: reordered Computer Gross PDFs are about twice the size (each moved heading cell repeats the template page content); the SKU/description block in Norway and the item block in ADN can't be separated from their anchor columns; ADN's descriptions wrap more when the Item column moves right, so pagination can differ from the default order.
 
+## Validating an agent result's `meta.completeness` block
+
+`pdf_engine/completeness.py` checks a PO extraction agent result (`{purchase_order, meta, review, errors, ...}`) against itself. It recomputes the completeness block from the `purchase_order` with the agent's own rules (`po_extraction_agent/output.py`: 19 required header fields, a line counts Product_Name / Quantity / Unit_Price plus Subscription_Term only when the line has one, Total_Price never) and reports every number or list in the block that disagrees. It also checks the block's own arithmetic and the run (`status`, `errors`, `llm_failures`, `checksum_ok`, `line_item_count`, line `Index` sequence).
+
+- Page: `/completeness` ("Validate Completeness" in the header of the main page). Choose one or many agent result JSON files; each gets a row (passed/failed, errors, warnings, expected/actual), and selecting a row shows its findings (filterable by severity) and the block in the file beside the recomputed numbers. With several files, the first failed one opens.
+- API: `POST /api/validate-completeness` with a `json_file` upload returns `{ok, summary, findings, recomputed, claimed}`.
+- CLI: `python -m pdf_engine.completeness <file-or-folder>...` prints one line per result and the details of each failure. Non-agent JSON in a folder is skipped.
+- Severity: `error` makes `ok` false (block disagrees with the payload, failed run). `warning` is worth a look (a required field is empty although the layout maps it, a missing term on a non-hardware line, items flagged for review). `info` is normal (an optional field is empty, a hardware line has no term, an empty field the layout doesn't map). An empty field is a fact, not an error: the PO may not print it.
+- This checks the block, not whether values are right. Use Compare PDF & JSON for that.
+
+Tests: `python -m pytest test_completeness.py -q`.
+
 ## Email addresses are forced to `sandbox.com`
 
 Every email address in a field value has its domain replaced with `sandbox.com` (the part before the `@` is kept, so `rubriklog@computergross.it` becomes `rubriklog@sandbox.com`). This is applied in `main.py` through `sandbox_email.py` at the three points field values cross the API — the template load, the Salesforce quote pull, and the generate/preview request — so it covers every distributor and can't be bypassed by typing a real address into the form. Addresses embedded in longer text (e.g. a shipping reference line or an IOR contact line) are rewritten in place. The domain is set by `config.SANDBOX_EMAIL_DOMAIN`.

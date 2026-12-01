@@ -1419,9 +1419,6 @@ def _get_status_durations(issue_key: str):
 def _check_unit_test_in_comments(comment_field, assignee_field):
     if not comment_field or not isinstance(comment_field, dict):
         return False
-    assignee_id = None
-    if assignee_field and isinstance(assignee_field, dict):
-        assignee_id = assignee_field.get("accountId")
     for comment in comment_field.get("comments", []):
         body_text = _extract_description_text(comment.get("body"))
         body_lower = body_text.lower()

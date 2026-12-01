@@ -190,7 +190,11 @@ class _Columns:
         return HEADER_X[key] + self._shift(key)
 
 
-PART_WIDTH = 63.6  # "RS-BT-NDA-PE-PP" (63.2) fits on one line; "RA-PS-CON-RMOT" (64.0) wraps
+# A part number is never split over two lines: a line that ends in "-" is read back as a soft
+# hyphen by text extractors, which loads the same SKU twice ("RS-UR-FE-ATLCF-PE-PP" and
+# "RS-UR-FE-ATLCFPE-PP"). So the SKU is drawn on one line and shrunk until it fits the space
+# before the description column (the sample's own wrapping, e.g. "RA-PS-CON-RMO" / "T", is not kept).
+PART_WIDTH = X_DESCRIPTION - X_PART - 6.0  # leaves a clear gap so the SKU is not glued to the description
 DESCRIPTION_WIDTH = 187.0  # longest line the sample keeps whole is 185.7; shortest it wraps is 188.9
 DATE_WIDTH = 46.0
 TERM_UNIT_WIDTH = 50.0
@@ -303,6 +307,7 @@ class _Row:
     unit_price: Decimal
     amount: Decimal
     heading: str | None = None  # set when a section heading is printed above this row
+    part_size: float = ITEM_SIZE  # font size of the part number (shrunk so it stays on one line)
 
     @property
     def lines(self) -> int:
@@ -340,12 +345,20 @@ def _build_rows(line_items: list[dict]) -> list[_Row]:
             months = Decimal("1") if item.get("price_basis") == "term" else term.months
             amount = qty * unit_price * months
         amount = amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        part = str(item.get("part_number") or "")
+        part_size = _fit(part, FONT, ITEM_SIZE, PART_WIDTH)
+        if stringWidth(part, FONT, part_size) <= PART_WIDTH:
+            part_lines = [part]
+        else:  # too long even at the smallest size: only then wrap it
+            part_size = MIN_FONT_SIZE
+            part_lines = wrap_chars(part, PART_WIDTH, part_size)
         rows.append(
             _Row(
                 item=item,
                 section=section,
                 term=term,
-                part_lines=wrap_chars(str(item.get("part_number") or ""), PART_WIDTH, ITEM_SIZE),
+                part_size=part_size,
+                part_lines=part_lines,
                 description_lines=wrap_text(str(item.get("description") or ""), DESCRIPTION_WIDTH, ITEM_SIZE),
                 qty=qty,
                 unit_price=unit_price,
@@ -515,7 +528,7 @@ def _draw_table_header(c: canvas.Canvas, page_height: float, cols: _Columns, is_
 
 def _draw_row(c: canvas.Canvas, page_height: float, row: _Row, top: float, cols: _Columns) -> None:
     for index, line in enumerate(row.part_lines):
-        _text(c, page_height, cols.x("part"), top + 0.5 + index * LINE_HEIGHT, line)
+        _text(c, page_height, cols.x("part"), top + 0.5 + index * LINE_HEIGHT, line, row.part_size)
     for index, line in enumerate(row.description_lines):
         _text(c, page_height, cols.x("description"), top + 1.0 + index * LINE_HEIGHT, line)
 
@@ -544,7 +557,11 @@ def _footer_texts(fields: dict) -> dict[str, str]:
         "quote_number": f"Rubrik Quote:  {value('quote_number')}" if value("quote_number") else "",
         "acceptance": "",
     }
-    if value("quote_number"):
+    if "contingency_note" in fields:
+        # The note is editable: print whatever the user supplied, and nothing at all when they
+        # cleared it. Only when the field isn't supplied is the default built below.
+        texts["acceptance"] = value("contingency_note")
+    elif value("quote_number"):
         dated = f" dated {value('quote_date')}" if value("quote_date") else ""
         texts["acceptance"] = (
             f"Nextgen accepts all additional terms and payment schedule mentioned on {value('quote_number')}{dated}"

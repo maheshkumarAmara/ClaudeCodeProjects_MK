@@ -51,7 +51,7 @@ from reportlab.pdfgen import canvas
 import config
 from pdf_engine.common import add_links, clip_text, column_boxes, fit_size, order_columns, untouched_order
 from pdf_engine.extractor import find_template_path
-from pdf_engine.generator import _fresh_page, _render_overlay
+from pdf_engine.generator import _render_overlay
 from pdf_engine.paginate import _to_decimal
 
 SLUG = "Computer Gross spa"
@@ -519,24 +519,31 @@ _FOOTER_SIZE = 11.0
 _FOOTER_CENTER_X = (92.05 + 622.3) / 2
 
 
-def _contingency_note_on(fields: dict) -> bool:
-    """The CONTINGENCY_NOTE switch: true prints the closing sentence, false leaves it off. A
-    request without the field keeps the sentence, as before the switch existed."""
+def _contingency_note_text(fields: dict) -> str:
+    """The closing sentence. CONTINGENCY_NOTE is free text: whatever the user supplied prints, and
+    nothing when they cleared it. A request without the field keeps the built sentence, as before."""
+    quote_number = str(fields.get("quote_number") or "").strip()
+    quote_date = str(fields.get("quote_date") or "").strip()
+    built = f"Computer Gross Spa Accepts all additional terms on rubrik quote {quote_number} Dated on {quote_date}"
     if "contingency_note" not in fields:
-        return True
-    return str(fields.get("contingency_note")).strip().lower() in {"true", "yes", "1", "y", "on"}
+        return built
+    note = str(fields.get("contingency_note") or "").strip()
+    # The field used to be a true / false switch; an old history entry or caller may still send one.
+    if note.lower() in {"true", "yes", "1", "y", "on"}:
+        return built
+    if note.lower() in {"false", "no", "0", "n", "off"}:
+        return ""
+    return note
 
 
 def _draw_footer_sentence(c: canvas.Canvas, page_height: float, fields: dict, dy: float) -> None:
     if "quote_number" not in fields and "quote_date" not in fields and "contingency_note" not in fields:
         return
-    quote_number = str(fields.get("quote_number") or "").strip()
-    quote_date = str(fields.get("quote_date") or "").strip()
     left, top, right, bottom = _FOOTER_COVER
     _cover(c, page_height, left, top + dy, right, bottom + dy)
-    if not _contingency_note_on(fields):
+    text = _contingency_note_text(fields)
+    if not text:
         return
-    text = f"Computer Gross Spa Accepts all additional terms on rubrik quote {quote_number} Dated on {quote_date}"
     size = _fit(text, FONT, _FOOTER_SIZE, right - left - 2 * _TEXT_PAD)
     _draw_text(c, page_height, text, _FOOTER_CENTER_X, _FOOTER_TEXT_TOP + dy, size, align="center")
 

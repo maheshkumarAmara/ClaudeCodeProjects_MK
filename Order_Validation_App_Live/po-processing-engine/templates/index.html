@@ -9,7 +9,7 @@
         try { if (window.self !== window.top) document.documentElement.classList.add("embedded"); }
         catch (e) { document.documentElement.classList.add("embedded"); }
     </script>
-    <link rel="stylesheet" href="/static/style.css?v=13">
+    <link rel="stylesheet" href="/static/style.css?v=18">
 </head>
 <body>
     <div class="layout">
@@ -30,8 +30,11 @@
             </div>
             <div class="app-header-tags">
                 <a class="app-tag" href="/compare" target="_blank" rel="opener">Compare PDF &amp; JSON</a>
-                <a class="app-tag" href="/compressor" target="_blank" rel="opener">PDF Compressor</a>
+                <a class="app-tag" href="/completeness" target="_blank" rel="opener">Validate Completeness</a>
+                <a class="app-tag" href="/compressor" target="_blank" rel="opener">PDF Compressor &amp; Size</a>
                 <a class="app-tag" href="/email-editor" target="_blank" rel="opener">Email Editor</a>
+                <a class="app-tag" href="/json-editor" target="_blank" rel="opener">JSON Editor</a>
+                <a class="app-tag" href="/cycle-time" target="_blank" rel="opener">Cycle Time</a>
                 <span id="status" class="app-tag status">Checking server status&hellip;</span>
             </div>
         </header>
@@ -107,6 +110,6 @@
         </section>
     </main>
     </div>
-    <script src="/static/script.js?v=27"></script>
+    <script src="/static/script.js?v=28"></script>
 </body>
 </html>

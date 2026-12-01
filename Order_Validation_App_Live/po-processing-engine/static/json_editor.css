@@ -1,0 +1,321 @@
+/* JSON Editor page. Opens in its own tab, so it uses the
+   full browser width. The tree / text / flow chart styles are ported from the SOQL Builder's JSON Editor. */
+:root {
+    --bg: #0c1929;
+    --panel: #0f2337;
+    --border: rgba(255, 255, 255, 0.1);
+    --text: #dceef8;
+    --muted: #6a9abb;
+    --accent: #0984e3;
+    --danger-text: #ff8a80;
+    --ok: #00b894;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    --kw-color: #4fb3f0;
+    --str-color: #f0a860;
+    --comment-color: #6a9abb;
+    --gutter-bg: #08111e;
+    --gutter-text: #3d6680;
+    --json-object-color: #b98af0;
+    --json-array-color: #3fd1c0;
+}
+
+.container { max-width: none; }
+
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+
+/* ── Loader ── */
+.drop-zone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 1.6rem 1rem;
+    border: 2px dashed rgba(136, 184, 212, 0.35);
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.025);
+    color: #88b8d4;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.drop-zone strong { color: #dceef8; font-size: 0.95rem; }
+.drop-zone span { font-size: 0.8rem; }
+
+.drop-zone:hover,
+.drop-zone.dragging {
+    border-color: rgba(9, 132, 227, 0.7);
+    background: rgba(9, 132, 227, 0.1);
+}
+
+.json-or {
+    margin: 1rem 0 0.5rem;
+    font-size: 0.8rem;
+    color: #6f9bb8;
+    text-align: center;
+}
+
+#json-paste-input {
+    width: 100%;
+    min-height: 140px;
+    box-sizing: border-box;
+    font-family: var(--mono);
+    font-size: 12px;
+    resize: vertical;
+}
+
+/* ── Toolbar and status ── */
+.json-toolbar {
+    display: flex;
+    gap: 6px;
+    margin: 10px 0;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.json-toolbar button { padding: 6px 14px; font-size: 0.82rem; }
+.json-sep { margin: 0 6px; }
+
+#json-status-line {
+    font-size: 12px;
+    color: var(--muted);
+    min-height: 16px;
+    margin: 0 0 4px;
+}
+
+#json-status-line.error { color: var(--danger-text); }
+#json-status-line.ok { color: var(--ok); }
+
+#json-search-input {
+    padding: 6px 8px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    min-width: 200px;
+    background: #12263e;
+    color: var(--text);
+}
+
+/* ── Tree view ── */
+.json-tree-view {
+    min-height: 120px;
+    overflow-x: auto;
+}
+
+.json-node-label {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px;
+    cursor: default;
+    padding: 3px 4px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 12px;
+}
+
+/* Serial number of a tree row: a fixed-width, right-aligned gutter. Not selectable, so copying text
+   from the tree does not pick the numbers up. */
+.json-serial {
+    flex: 0 0 auto;
+    box-sizing: content-box;
+    min-width: calc(var(--serial-ch, 3) * 1ch);
+    margin-right: 6px;
+    padding-right: 8px;
+    border-right: 1px solid var(--border);
+    text-align: right;
+    color: var(--gutter-text);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
+.json-key {
+    flex: 0 0 auto;
+    color: var(--kw-color);
+}
+
+.json-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.json-node-label:hover { background: rgba(9, 132, 227, 0.12); }
+
+.json-type {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.json-type-object { color: var(--json-object-color); }
+.json-type-array { color: var(--json-array-color); }
+
+.json-value.json-string { color: var(--str-color); }
+.json-value.json-number { color: var(--accent); }
+.json-value.json-boolean { color: var(--ok); font-weight: 600; }
+.json-value.json-null { color: var(--comment-color); font-style: italic; }
+
+.json-children {
+    margin-left: 20px;
+    padding-left: 8px;
+    border-left: 1px dashed var(--border);
+    transition: border-color 0.12s ease, border-width 0.12s ease, border-style 0.12s ease;
+}
+
+/* Hovering any row darkens the left border of every ancestor, so a deeply nested value can be followed
+   back up to the parent it belongs to. */
+.json-children:has(.json-node-label:hover) { border-left: 2px solid var(--accent); }
+
+.json-tree-view mark {
+    background: #f5c518;
+    color: #1c2126;
+    border-radius: 2px;
+}
+
+/* ── Text view ── */
+#json-text-area {
+    width: 100%;
+    min-height: 420px;
+    box-sizing: border-box;
+    font-family: var(--mono);
+    font-size: 12px;
+    background: #12263e;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    resize: vertical;
+}
+
+/* ── Flow chart view ── */
+.json-flowchart-view {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.flowchart-zoom-controls {
+    display: flex;
+    gap: 6px;
+    align-self: flex-end;
+}
+
+.flowchart-zoom-controls button {
+    min-width: 32px;
+    padding: 4px 10px;
+    font-size: 0.82rem;
+}
+
+.json-flowchart-canvas-wrap {
+    max-height: 70vh;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    padding: 8px;
+}
+
+.json-flowchart-canvas-wrap svg { display: block; }
+
+.flowchart-node[data-container="true"] { cursor: default; }
+.flowchart-node[data-container="true"]:hover .flowchart-node-box { stroke-width: 2; }
+
+.flowchart-node-box {
+    fill: var(--panel);
+    stroke: var(--border);
+    stroke-width: 1;
+}
+
+.flowchart-node-box.flowchart-node-object { stroke: var(--json-object-color); }
+.flowchart-node-box.flowchart-node-array { stroke: var(--json-array-color); }
+.flowchart-node-box.flowchart-node-match { stroke: var(--accent); stroke-width: 2; }
+
+.flowchart-node-header {
+    fill-opacity: 0.18;
+    stroke: none;
+}
+
+.flowchart-node-header.flowchart-node-object { fill: var(--json-object-color); }
+.flowchart-node-header.flowchart-node-array { fill: var(--json-array-color); }
+
+.flowchart-node-header-text {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    fill: var(--text);
+}
+
+.flowchart-toggle-icon {
+    font-family: var(--mono);
+    font-size: 11px;
+    fill: var(--muted);
+    user-select: none;
+}
+
+.flowchart-field-row {
+    font-family: var(--mono);
+    font-size: 11px;
+    fill: var(--text);
+}
+
+.flowchart-field-row.flowchart-field-row-match { fill: var(--accent); font-weight: 600; }
+
+.flowchart-more-row {
+    font-family: var(--mono);
+    font-size: 11px;
+    fill: var(--muted);
+    font-style: italic;
+}
+
+.flowchart-edge {
+    stroke: var(--border);
+    stroke-width: 1.5;
+}
+
+/* "Download PDF" prints the page, so strip it down to just the diagram. */
+@media print {
+    .app-header,
+    #json-status-line,
+    #json-empty-state,
+    .json-toolbar,
+    #json-tree-view,
+    #json-text-view,
+    .flowchart-zoom-controls {
+        display: none !important;
+    }
+    .container,
+    .json-editor-panel,
+    #json-editor-body,
+    .json-flowchart-view,
+    .json-flowchart-canvas-wrap {
+        display: block !important;
+    }
+    body,
+    .container,
+    .json-editor-panel {
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
+    }
+    .json-flowchart-canvas-wrap {
+        max-height: none;
+        overflow: visible;
+        border: none;
+        padding: 0;
+        background: transparent;
+    }
+    .json-flowchart-canvas-wrap svg { transform: none !important; }
+    /* The edge colour is a near-white line meant for the dark screen; paper is white. */
+    .flowchart-edge {
+        stroke: #33475b !important;
+        stroke-width: 1.5px !important;
+    }
+}

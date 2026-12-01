@@ -14,8 +14,6 @@ yet, so generate/preview are rejected until one is added.
 import re
 from pathlib import Path
 
-import pdfplumber
-
 from pdf_engine.extractor import open_pdf
 
 LINE_TOLERANCE = 2.0
@@ -213,6 +211,14 @@ def _parse_signature(page) -> dict[str, str]:
     }
 
 
+def default_additional_terms_note(fields: dict) -> str:
+    """The footer sentence as the generator prints it for this quote number and date."""
+    quote = str(fields.get("quote_number") or "").strip()
+    date = str(fields.get("quote_date") or "").strip()
+    tail = " ".join(part for part in (quote, f"dated {date}" if date else "") if part)
+    return f"Nox accepts all additional terms mentioned on {tail}".strip()
+
+
 def parse_template(path: Path) -> dict:
     with open_pdf(path) as pdf:
         page = pdf.pages[0]
@@ -223,6 +229,6 @@ def parse_template(path: Path) -> dict:
         fields.update(_parse_signature(page))
         items = _parse_items(page)
     # The footer's "Nox accepts all additional terms mentioned on <quote> dated <date>" prints by
-    # default; the form can switch it to "false" to leave the whole sentence off the PDF.
-    fields["additional_terms_note"] = "true"
+    # default. The note starts as that sentence; the form can edit it, or clear it to leave it off.
+    fields["additional_terms_note"] = default_additional_terms_note(fields)
     return {"fields": fields, "line_items": items}

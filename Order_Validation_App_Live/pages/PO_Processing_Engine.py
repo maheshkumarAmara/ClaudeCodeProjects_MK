@@ -12,7 +12,6 @@ import os
 import socket
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import streamlit as st
@@ -20,6 +19,7 @@ import streamlit.components.v1 as components
 
 # theme.py lives in the project root, one level above pages/.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from server_guard import start_once  # noqa: E402
 from theme import apply_theme  # noqa: E402
 
 st.set_page_config(page_title="PO Processing Engine · Rubrik", page_icon="📄", layout="wide")
@@ -71,12 +71,8 @@ if not PO_ENGINE_DIR.exists():
 else:
     server_url = f"http://127.0.0.1:{PORT}/"
 
-    if not _port_is_listening(PORT):
-        _start_server()
-        for _ in range(40):
-            time.sleep(0.25)
-            if _port_is_listening(PORT):
-                break
+    # One tab starts the server; a second tab opened at the same moment waits for it (see server_guard.py).
+    start_once("po_engine", lambda: _port_is_listening(PORT), _start_server, wait_seconds=10)
 
     if _port_is_listening(PORT):
         components.iframe(server_url, height=1100, scrolling=True)

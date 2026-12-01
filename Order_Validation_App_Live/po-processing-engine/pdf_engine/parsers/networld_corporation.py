@@ -25,8 +25,6 @@ import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-import pdfplumber
-
 from pdf_engine.extractor import open_pdf
 
 X_TOLERANCE = 1.5

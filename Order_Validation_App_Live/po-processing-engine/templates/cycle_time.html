@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cycle Time Calculator — PO Processing Engine</title>
+    <link rel="stylesheet" href="/static/style.css?v=17">
+    <link rel="stylesheet" href="/static/cycle_time.css?v=3">
+</head>
+<body>
+    <main class="container">
+        <header class="app-header">
+            <div class="app-header-icon">⏱️</div>
+            <div class="app-header-text">
+                <h1>Cycle Time Calculator</h1>
+                <p>Work out PO Agent cycle time the same way the Salesforce dashboard does. Fetch POs straight from Salesforce for a date and time range, or paste your own data. Fetching is read-only; pasted data stays in your browser.</p>
+            </div>
+            <div class="app-header-tags">
+                <a class="app-tag" id="back-link" href="/">&larr; Back to PO Processing Engine</a>
+            </div>
+        </header>
+
+        <section class="card">
+            <p class="card-title">Logic</p>
+            <pre class="ct-formula">Cycle Time (min) = (JSON Processed At − PDF Received At) × 1440
+blank when either time is blank  →  that PO has no cycle time and is left out of the average and the buckets</pre>
+            <ul class="ct-notes">
+                <li><strong>PDF Received At</strong> (<code>PDFReceivedAt__c</code>) is when the PO PDF arrived. <strong>JSON Processed At</strong> (<code>JSONProcessedAt__c</code>) is when the agent finished the PO.</li>
+                <li>This mirrors the formula field <code>PO_Stage__c.Cycle_Time_Minutes__c</code> (2 decimals). The dashboard average is rounded to 1 decimal.</li>
+                <li>Buckets: <em>within goal</em> is at most the goal; <em>between</em> is above the goal and at most the slow limit; <em>slow</em> is above the slow limit.</li>
+            </ul>
+        </section>
+
+        <section class="card">
+            <p class="card-title">Settings</p>
+            <div class="ct-settings">
+                <label>Goal (min)<input id="ct-goal" type="text" inputmode="decimal" value="5"></label>
+                <label>Slow above (min)<input id="ct-slow" type="text" inputmode="decimal" value="10"></label>
+                <label>Goal target (% of POs within goal)<input id="ct-target" type="text" inputmode="decimal" value="95"></label>
+            </div>
+        </section>
+
+        <section class="card">
+            <p class="card-title">Fetch from Salesforce</p>
+            <p class="muted ct-help">Pulls the agent POs the dashboard counts (agent POs, one PO per document, the six in-scope statuses) that the agent <strong>finished</strong> in the range below. Read-only, through the signed-in <code>sf</code> CLI. From is included, To is not.</p>
+            <div class="ct-settings ct-fetch">
+                <label>Org<select id="ct-org"></select></label>
+                <label>From<input id="ct-from" type="datetime-local" step="60"></label>
+                <label>To<input id="ct-to" type="datetime-local" step="60"></label>
+                <label>Times typed are in
+                    <select id="ct-tz">
+                        <option value="IST" selected>IST (UTC+05:30)</option>
+                        <option value="UTC">UTC</option>
+                        <option value="PST">PST (UTC-08:00)</option>
+                        <option value="PDT">PDT (UTC-07:00)</option>
+                    </select>
+                </label>
+                <label>Distributor (optional, exact name)<input id="ct-distributor" type="text" placeholder="All distributors" autocomplete="off"></label>
+            </div>
+            <div class="ct-toolbar">
+                <button id="ct-fetch-btn" type="button">Fetch &amp; calculate</button>
+                <button id="ct-today-btn" type="button" class="secondary">Today</button>
+            </div>
+            <details id="ct-soql-details" class="hidden">
+                <summary class="muted">Show the query that was run</summary>
+                <pre id="ct-soql" class="ct-formula"></pre>
+            </details>
+        </section>
+
+        <section class="card">
+            <p class="card-title">Data</p>
+            <p class="muted ct-help">Paste rows copied from Google Sheets / Excel, or a CSV from <code>sf data query</code> (see <code>po-agent-cycle-time-export.soql</code>). With a header row, columns are found by name (PoNumber, PDFReceivedAt, JSONProcessedAt, optionally Cycle_Time_Minutes). Without one, the order is PO number, PDF received, JSON processed.</p>
+            <textarea id="ct-input" spellcheck="false" placeholder="PoNumber__c,PDFReceivedAt__c,JSONProcessedAt__c&#10;10000181128765,2026-11-26T05:39:08.000+0000,2026-11-26T05:39:32.000+0000"></textarea>
+            <div class="ct-toolbar">
+                <button id="ct-calc-btn" type="button">Calculate</button>
+                <label class="ct-file secondary-btn">Load CSV file<input id="ct-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label>
+                <button id="ct-sample-btn" type="button" class="secondary">Load sample</button>
+                <button id="ct-clear-btn" type="button" class="secondary">Clear</button>
+                <span id="ct-status" class="muted"></span>
+            </div>
+            <p class="muted ct-help">Times without a time zone are treated as one shared zone, which is fine because only the difference matters. If the two columns are in different zones, convert them first.</p>
+        </section>
+
+        <section id="ct-results" class="card hidden">
+            <p class="card-title">Summary</p>
+            <div id="ct-tiles" class="ct-tiles"></div>
+            <div class="ct-toolbar">
+                <p class="card-title ct-inline-title">Per PO</p>
+                <button id="ct-copy-btn" type="button" class="secondary">Copy as TSV</button>
+                <button id="ct-download-btn" type="button" class="secondary">Download CSV</button>
+            </div>
+            <div class="ct-table-wrap">
+                <table id="ct-table" class="ct-table">
+                    <thead>
+                        <tr>
+                            <th>#</th><th>PO number</th><th>Distributor name</th><th>PDF received</th><th>JSON processed</th>
+                            <th class="num">Cycle time (min)</th><th>Bucket</th><th id="ct-sf-head" class="hidden">Salesforce value</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <script src="/static/cycle_time.js?v=3"></script>
+    <script>
+        // Opens in its own tab from the PO Processing Engine; "back" closes it so the original tab
+        // is shown again. Falls back to a normal navigation if the browser won't close the tab.
+        document.getElementById("back-link").addEventListener("click", function (event) {
+            if (!window.opener || window.opener.closed) return;
+            event.preventDefault();
+            try { window.opener.focus(); } catch (e) { /* cross-window focus can be blocked */ }
+            window.close();
+            setTimeout(function () { window.location.href = "/"; }, 150);
+        });
+    </script>
+</body>
+</html>

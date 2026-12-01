@@ -473,6 +473,23 @@ a.app-tag[href="/compare"]:hover {
     box-shadow: 0 5px 16px rgba(236, 72, 153, 0.45);
 }
 
+/* Header link to the Validate Completeness page (blue pill). */
+a.app-tag[href="/completeness"] {
+    background: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%);
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 3px 12px rgba(59, 130, 246, 0.35);
+    transition: all 0.2s ease;
+}
+
+a.app-tag[href="/completeness"]:hover {
+    background: linear-gradient(135deg, #2563eb 0%, #60a5fa 100%);
+    color: #ffffff;
+    border-color: transparent;
+    box-shadow: 0 5px 16px rgba(59, 130, 246, 0.45);
+}
+
 /* Header link to the PDF compressor page (teal pill). */
 a.app-tag[href="/compressor"] {
     background: linear-gradient(135deg, #0f766e 0%, #14b8a6 100%);
@@ -488,6 +505,40 @@ a.app-tag[href="/compressor"]:hover {
     color: #ffffff;
     border-color: transparent;
     box-shadow: 0 5px 16px rgba(20, 184, 166, 0.45);
+}
+
+/* Header link to the email editor page (violet pill). */
+a.app-tag[href="/email-editor"] {
+    background: linear-gradient(135deg, #6d28d9 0%, #a78bfa 100%);
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 3px 12px rgba(139, 92, 246, 0.35);
+    transition: all 0.2s ease;
+}
+
+a.app-tag[href="/email-editor"]:hover {
+    background: linear-gradient(135deg, #7c3aed 0%, #c4b5fd 100%);
+    color: #ffffff;
+    border-color: transparent;
+    box-shadow: 0 5px 16px rgba(139, 92, 246, 0.45);
+}
+
+/* Header link to the JSON editor page (amber pill). */
+a.app-tag[href="/json-editor"] {
+    background: linear-gradient(135deg, #b45309 0%, #f59e0b 100%);
+    border-color: transparent;
+    color: #ffffff;
+    font-weight: 600;
+    box-shadow: 0 3px 12px rgba(245, 158, 11, 0.35);
+    transition: all 0.2s ease;
+}
+
+a.app-tag[href="/json-editor"]:hover {
+    background: linear-gradient(135deg, #c2610c 0%, #fbbf24 100%);
+    color: #ffffff;
+    border-color: transparent;
+    box-shadow: 0 5px 16px rgba(245, 158, 11, 0.45);
 }
 
 /* Salesforce pull: Search (amber) and the per-result "Use this Quote" (green). */

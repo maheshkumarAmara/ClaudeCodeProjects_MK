@@ -1,13 +1,12 @@
 const MULTILINE_FIELD_KEYS = new Set(["end_user_block", "reseller_block", "ship_to_block", "bill_to_block", "address_block", "delivery_address", "invoice_address", "licensee_address", "to_block", "supplier", "bill_to", "ship_to", "end_customer", "reseller", "freight_forwarder", "special_information", "reseller_street"]);
+// The acceptance note is one printed row for most distributors, but Ingram Micro Canada prints it over several rows.
+const MULTILINE_BY_SLUG = { "Ingram Micro Canada": new Set(["contingency_note"]) };
 const LINE_ITEM_COLUMNS = ["part_number", "description", "qty", "unit_cost", "pct_disc", "terms"];
 // Every column the Line items table can show, in its default order. "sno" and "total" are
 // display-only (never stored on a line item) but move like the rest; the chosen order is sent
 // to the generators as `column_order` so the PDF's items table is laid out the same way.
 const COLUMN_LABELS = { sno: "S.No", part_number: "Part number", description: "Description", qty: "Qty", unit_cost: "Unit cost", pct_disc: "% disc.", terms: "Terms", total: "Total (Ext)" };
 const DEFAULT_COLUMN_ORDER = ["sno", "part_number", "description", "qty", "unit_cost", "pct_disc", "terms", "total"];
-// Distributors whose form has a true / false switch (a select) for the closing "accepts all
-// additional terms mentioned on <quote> dated <date>" sentence: slug -> the field's key.
-const SENTENCE_SWITCH_KEYS = { "Computer Gross spa": "contingency_note", "NOX Co.,LTD.": "additional_terms_note" };
 // Fields shown as a dropdown of fixed choices: slug -> field key -> [[value, label], ...]. The first
 // choice is the default. ADN's address_order is the left-to-right order of the three address blocks.
 const SELECT_FIELD_OPTIONS = {
@@ -118,13 +117,11 @@ function renderFields(fields, hiddenKeys) {
         label.textContent = key === "crsd" ? "CRSD" : key;
         label.setAttribute("for", `field-${key}`);
 
-        // A true / false switch for the closing "accepts all additional terms" sentence, for the
-        // distributors in SENTENCE_SWITCH_KEYS only. (ADN's contingency_note is free text.)
-        const isSwitch = SENTENCE_SWITCH_KEYS[currentSlug] === key;
+        // The closing "accepts all additional terms" note is free text: edit it, or clear it to print nothing.
         const choices = (SELECT_FIELD_OPTIONS[currentSlug] || {})[key];
-        const input = isSwitch || choices
+        const input = choices
             ? document.createElement("select")
-            : MULTILINE_FIELD_KEYS.has(key)
+            : MULTILINE_FIELD_KEYS.has(key) || (MULTILINE_BY_SLUG[currentSlug] || new Set()).has(key)
                 ? document.createElement("textarea")
                 : document.createElement("input");
         input.id = `field-${key}`;
@@ -138,18 +135,12 @@ function renderFields(fields, hiddenKeys) {
             }
             // A value that isn't one of the choices (an old history entry) falls back to the first.
             input.value = choices.some(([v]) => v === value) ? value : choices[0][0];
-        } else if (isSwitch) {
-            for (const option of ["true", "false"]) {
-                const el = document.createElement("option");
-                el.value = option;
-                el.textContent = option;
-                input.appendChild(el);
-            }
-            input.value = String(value || "true").toLowerCase() === "false" ? "false" : "true";
         } else {
             input.value = value || "";
+            // Remember the loaded note, so a later Salesforce pull can tell whether it is still untouched.
+            if (key === "contingency_note" || key === "additional_terms_note") input.dataset.templateNote = input.value;
         }
-        if (isSwitch || choices) {
+        if (choices) {
             // nothing more to set: a select has no type or rows
         } else if (input.tagName === "TEXTAREA") {
             input.rows = 4;
@@ -420,6 +411,12 @@ async function useSalesforceQuote(quoteId) {
         // plain end_user_company field) falls through to the ordinary field below.
         // end_customer is itself the multi-line box (company, address, contact), so its first line is swapped in place.
         const FIRST_LINE_KEYS = { end_user_company: "end_user_block", licensee_company: "licensee_address", end_customer: "end_customer" };
+        // The acceptance note names the quote it was printed with. While it is still the template's own
+        // sentence (untouched), a pulled quote's number replaces the template's, as the PDF always did;
+        // a note the user edited, or cleared, is left exactly as it is.
+        const noteInput = ["contingency_note", "additional_terms_note"].map((k) => document.getElementById("field-" + k)).find(Boolean);
+        const templateQuote = (document.getElementById("field-quote_number") || {}).value || "";
+        const noteWasUntouched = noteInput && noteInput.dataset.templateNote === noteInput.value;
         for (const [key, value] of Object.entries(data.fields || {})) {
             const block = key in FIRST_LINE_KEYS ? document.getElementById(`field-${FIRST_LINE_KEYS[key]}`) : null;
             if (block) {
@@ -434,6 +431,10 @@ async function useSalesforceQuote(quoteId) {
             } else if (key in currentHiddenFieldValues) {
                 currentHiddenFieldValues[key] = value;
             }
+        }
+        if (noteInput && noteWasUntouched && templateQuote && data.fields && data.fields.quote_number) {
+            noteInput.value = noteInput.value.split(templateQuote).join(data.fields.quote_number);
+            noteInput.dataset.templateNote = noteInput.value;
         }
         currentLineItems = data.line_items || [];
         renderLineItems();

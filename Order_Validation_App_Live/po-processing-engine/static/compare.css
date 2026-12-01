@@ -126,6 +126,7 @@ a.app-tag:hover {
 .compare-badge.mismatch { background: rgba(255, 138, 138, 0.14); color: #ff8a8a; }
 .compare-badge.only_pdf,
 .compare-badge.only_json { background: rgba(246, 196, 83, 0.14); color: #f6c453; }
+.compare-badge.pdf_unchecked { background: rgba(255, 138, 138, 0.14); color: #ff8a8a; }
 
 .compare-field-badge {
     display: block;

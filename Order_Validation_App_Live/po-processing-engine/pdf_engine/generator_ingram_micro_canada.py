@@ -473,13 +473,25 @@ def _special_rows(fields: dict, lay: _Layout | None = None) -> list[str]:
         _info_row(f"PHONE: {fields.get('ship_to_contact_phone') or ''}", lay=lay),
         _info_row(f"EMAIL: {fields.get('ship_to_contact_email') or ''}", lay=lay),
         _info_row(f"SHIPPING TERMS: {fields.get('shipping_terms') or ''}", lay=lay),
-        _info_row("INGRAM MICRO ACCEPTS ALL", lay=lay),
-        _info_row(" ADDITIONAL TERMS ON RUBRIK QUO", lay=lay),
-        _info_row("TE #", lay=lay),
-        _info_row(f" {fields.get('quote_number') or ''} DATED {fields.get('quote_date') or ''}", lay=lay),
-        _info_row("", lay=lay),
     ]
+    rows += [_info_row(text, lay=lay) for text in _acceptance_lines(fields)]
+    rows.append(_info_row("", lay=lay))
     return rows
+
+
+def _acceptance_lines(fields: dict) -> list[str]:
+    """The acceptance sentence's printed rows. CONTINGENCY_NOTE is free text, one row per line: whatever
+    the user supplied prints (rows longer than the grid are cut at its width) and nothing when it was
+    cleared. A request without the field builds the sample's rows from the quote number and date."""
+    if "contingency_note" in fields:
+        raw = str(fields.get("contingency_note") or "")
+        return [line.rstrip()[:DESC_WIDTH] for line in raw.splitlines() if line.strip()]
+    return [
+        "INGRAM MICRO ACCEPTS ALL",
+        " ADDITIONAL TERMS ON RUBRIK QUO",
+        "TE #",
+        f" {fields.get('quote_number') or ''} DATED {fields.get('quote_date') or ''}",
+    ]
 
 
 class _Item:

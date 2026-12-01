@@ -1,4 +1,4 @@
-"""EDI Order Ops Tool — new standalone page.
+"""EDI Order Ops Tool — standalone page (the card on Home is "EDI Order Ops Tool"; the file keeps its old name).
 
 Embeds assets/EDI_Order_Ops_Tool.html (a byte-identical copy of
 05_08_2026_SFConnector_MK.html) verbatim in an iframe. No logic from that

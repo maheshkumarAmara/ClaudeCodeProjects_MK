@@ -171,6 +171,36 @@ const runSF = (args) => {
     return JSON.parse(raw);
 };
 
+/* ── RMA Components insert: the only objects and fields /api/rma-insert will write ── */
+const RMA_API_VERSION = 'v60.0';
+const RMA_INSERT_MAX_ROWS = 20;
+const RMA_INSERT_FIELDS = {
+    Chassis__c:      ['Name', 'asset__c', 'serial_number__c'],
+    Node__c:         ['Name', 'asset__c', 'serial_number__c', 'chassis__c', 'cluster__c'],
+    Drive__c:        ['Name', 'asset__c', 'serial_number__c', 'node__c', 'type__c'],
+    Power_Supply__c: ['Name', 'asset__c', 'serial_number__c'],
+    NIC__c:          ['Name', 'asset__c', 'serial_number__c', 'node__c'],
+    Memory__c:       ['Name', 'asset__c', 'serial_number__c', 'node__c'],
+};
+
+/* ── Shipment Details (ASPEN) insert: the only object fields /api/shipment-insert will write (object is ShipmentDetail__c) ── */
+const SHIPMENT_INSERT_MAX_ROWS = 50;
+const SHIPMENT_INSERT_FIELDS = ['SalesOrderNumber__c', 'Order__c', 'HW_SerialNumber__c', 'Quote__c', 'ContractManufacturer__c',
+    'QuoteNumber__c', 'ProductName__c', 'Quantity__c', 'ShippedDate__c', 'Status__c', 'TrackingNumber__c', 'Type__c'];
+
+/* ── Order Update (shipping / PO details): the only Order fields /api/order-update will write ── */
+const ORDER_UPDATE_MAX_ROWS = 50;
+const ORDER_UPDATE_FIELDS = ['Ship_To_Name__c', 'PoNumber', 'Payment_Terms__c', 'PoDate', 'End_User_PO__c', 'ShipToContactName__c',
+    'Ship_to_Email__c', 'Ship_To_Phone_Number__c', 'ShippingCountry', 'ShippingStreet', 'ShippingCity', 'ShippingState',
+    'ShippingPostalCode', 'Shipping_Method__c', 'Shipping_Carrier__c', 'Service_Level__c', 'Shipping_Account_Number__c', 'Sync_to_NetSuite__c'];
+const ORDER_UPDATE_BOOLEAN_FIELDS = ['Sync_to_NetSuite__c'];
+/* the only fields a row may ask to be cleared (set to null) via nullFields */
+const ORDER_UPDATE_NULLABLE_FIELDS = ['Shipping_Carrier__c', 'Service_Level__c', 'Shipping_Account_Number__c'];
+
+/* ── Asset Creation (PO & Shipping Update): the only Asset fields /api/asset-create will write ── */
+const ASSET_CREATE_MAX_ROWS = 50;
+const ASSET_CREATE_FIELDS = ['Name', 'SerialNumber', 'serial_number__c', 'Product2Id', 'AccountId'];
+
 /* ── Request handler ── */
 const server = http.createServer(async (req, res) => {
     /* CORS preflight */
@@ -418,6 +448,30 @@ const server = http.createServer(async (req, res) => {
         }
     }
 
+    /* ── GET /api/shipment-order-info?quote=Q-123&org=rbkqa — Order Number + Order Id for a quote (Shipment Details ASPEN) ── */
+    if (pathname === '/api/shipment-order-info') {
+        const quote = (searchParams.get('quote') || '').trim();
+        const org   = searchParams.get('org') || '';
+        if (!quote) return jsonRes(res, 400, { error: 'quote parameter is required' });
+        if (org && !/^[A-Za-z0-9._@-]+$/.test(org)) return jsonRes(res, 400, { error: 'invalid org' });
+        const q = quote.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const soql = `select OrderId, Order.OrderNumber from OrderItem where SBQQ__QuoteLine__r.SBQQ__Quote__r.Name='${q}'`;
+        const args = ['data', 'query', '--query', soql, '--json'];
+        if (org) args.push('--target-org', org);
+        try {
+            const data = runSF(args);
+            const records = data.result?.records || [];
+            const seen = new Map();
+            records.forEach(r => { if (r.OrderId && !seen.has(r.OrderId)) seen.set(r.OrderId, { orderId: r.OrderId, orderNumber: r.Order?.OrderNumber || '' }); });
+            return jsonRes(res, 200, { success: true, orders: [...seen.values()] });
+        } catch (err) {
+            let msg = err.message;
+            if (err.stdout) { try { msg = JSON.parse(err.stdout).message || msg; } catch {} }
+            console.error('[SF CLI shipment-order-info error]', msg);
+            return jsonRes(res, 500, { error: msg });
+        }
+    }
+
     /* ── GET /api/previous-transaction-ref?orderNumbers=107647,108000&org=rbkqa ── */
     if (pathname === '/api/previous-transaction-ref') {
         const orderNumbersParam = searchParams.get('orderNumbers') || '';
@@ -483,6 +537,394 @@ const server = http.createServer(async (req, res) => {
         } catch (err) {
             console.error('[SFTP folder error]', err.message);
             return jsonRes(res, 500, { error: err.message });
+        }
+    }
+
+    /* ── POST /api/rma-insert — insert RMA component records (Chassis, Node, Drive, Power Supply, NIC, Memory) ──
+       Body: { object, org, rows: [{ field: value, ... }] }.
+       Only the six objects and fields below are accepted, so this cannot be pointed at any other object or field.
+       Uses the REST composite API with allOrNone, so one bad row inserts nothing. */
+    if (req.method === 'POST' && pathname === '/api/rma-insert') {
+        try {
+            const { object, org, rows } = await readBody(req);
+            const allowed = RMA_INSERT_FIELDS[object];
+            if (!allowed) return jsonRes(res, 400, { error: `object must be one of: ${Object.keys(RMA_INSERT_FIELDS).join(', ')}` });
+            if (!org || typeof org !== 'string' || !/^[A-Za-z0-9._@-]+$/.test(org)) return jsonRes(res, 400, { error: 'org is required' });
+            if (!Array.isArray(rows) || !rows.length) return jsonRes(res, 400, { error: 'rows must be a non-empty array' });
+            if (rows.length > RMA_INSERT_MAX_ROWS) return jsonRes(res, 400, { error: `at most ${RMA_INSERT_MAX_ROWS} rows per insert` });
+
+            const records = [];
+            for (let i = 0; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row || typeof row !== 'object' || Array.isArray(row)) return jsonRes(res, 400, { error: `row ${i + 1} is not an object` });
+                const extra = Object.keys(row).filter(k => !allowed.includes(k));
+                if (extra.length) return jsonRes(res, 400, { error: `row ${i + 1}: field(s) not allowed: ${extra.join(', ')}` });
+                const rec = { attributes: { type: object } };
+                for (const k of allowed) {
+                    const v = row[k];
+                    if (v === undefined || v === null || v === '') continue;   /* blank = leave unset */
+                    if (typeof v !== 'string') return jsonRes(res, 400, { error: `row ${i + 1}: ${k} must be text` });
+                    rec[k] = v;
+                }
+                if (!rec.Name) return jsonRes(res, 400, { error: `row ${i + 1}: Name is required` });
+                for (const idField of ['asset__c', 'chassis__c', 'node__c', 'cluster__c']) {
+                    if (rec[idField] !== undefined && !/^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(rec[idField])) {
+                        return jsonRes(res, 400, { error: `row ${i + 1}: ${idField} is not a valid Salesforce Id` });
+                    }
+                }
+                if (object === 'Drive__c' && !['HDD', 'SSD'].includes(rec.type__c)) {
+                    return jsonRes(res, 400, { error: `row ${i + 1}: type__c must be HDD or SSD` });
+                }
+                records.push(rec);
+            }
+
+            const bodyFile = path.join(os.tmpdir(), `rma_insert_${process.pid}_${Date.now()}.json`);
+            fs.writeFileSync(bodyFile, JSON.stringify({ allOrNone: true, records }), { mode: 0o600 });
+            let data;
+            try {
+                data = runSF(['api', 'request', 'rest', `/services/data/${RMA_API_VERSION}/composite/sobjects`,
+                              '--method', 'POST', '--body', `@${bodyFile}`, '--target-org', org]);
+            } finally {
+                try { fs.unlinkSync(bodyFile); } catch (_) {}
+            }
+            /* `sf api request rest` returns the raw API response: an array with one result per record */
+            const results = Array.isArray(data) ? data : (data.result || data);
+            if (!Array.isArray(results)) return jsonRes(res, 500, { error: 'Unexpected response from Salesforce', detail: JSON.stringify(results).slice(0, 300) });
+            const failed = results.map((r, i) => ({ row: i + 1, r })).filter(x => !x.r.success);
+            if (failed.length) {
+                const msgs = failed.map(x => `row ${x.row}: ${(x.r.errors || []).map(e => e.message).filter(m => !/Allor?None|rolled back/i.test(m)).join('; ') || 'rolled back (another row failed)'}`);
+                console.error('[rma-insert] rejected, nothing inserted:', msgs.join(' | '));
+                return jsonRes(res, 200, { success: false, inserted: 0, errors: msgs });
+            }
+            console.log(`[rma-insert] ${object}: inserted ${results.length} record(s) in ${org}`);
+            return jsonRes(res, 200, { success: true, inserted: results.length, ids: results.map(r => r.id) });
+        } catch (err) {
+            let msg = err.message;
+            if (err.stdout) {
+                try {
+                    const j = JSON.parse(err.stdout);
+                    msg = (Array.isArray(j) ? (j[0] && j[0].message) : (j.message || (j.result && j.result[0] && j.result[0].message))) || msg;
+                } catch (_) {}
+            }
+            console.error('[rma-insert error]', msg);
+            return jsonRes(res, 500, { error: msg });
+        }
+    }
+
+    /* ── POST /api/shipment-insert — insert Shipment Details (ASPEN) rows into ShipmentDetail__c ──
+       Body: { org, rows: [{ field: value, ... }] }.
+       Only the fields in SHIPMENT_INSERT_FIELDS are accepted, so this cannot be pointed at any other object or field.
+       Uses the REST composite API with allOrNone, so one bad row inserts nothing. */
+    if (req.method === 'POST' && pathname === '/api/shipment-insert') {
+        try {
+            const { org, rows } = await readBody(req);
+            if (!org || typeof org !== 'string' || !/^[A-Za-z0-9._@-]+$/.test(org)) return jsonRes(res, 400, { error: 'org is required' });
+            if (!Array.isArray(rows) || !rows.length) return jsonRes(res, 400, { error: 'rows must be a non-empty array' });
+            if (rows.length > SHIPMENT_INSERT_MAX_ROWS) return jsonRes(res, 400, { error: `at most ${SHIPMENT_INSERT_MAX_ROWS} rows per insert` });
+
+            const records = [];
+            for (let i = 0; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row || typeof row !== 'object' || Array.isArray(row)) return jsonRes(res, 400, { error: `row ${i + 1} is not an object` });
+                const extra = Object.keys(row).filter(k => !SHIPMENT_INSERT_FIELDS.includes(k));
+                if (extra.length) return jsonRes(res, 400, { error: `row ${i + 1}: field(s) not allowed: ${extra.join(', ')}` });
+                const rec = { attributes: { type: 'ShipmentDetail__c' } };
+                for (const k of SHIPMENT_INSERT_FIELDS) {
+                    const v = row[k];
+                    if (v === undefined || v === null || v === '') continue;   /* blank = leave unset */
+                    if (typeof v !== 'string') return jsonRes(res, 400, { error: `row ${i + 1}: ${k} must be text` });
+                    rec[k] = v;
+                }
+                for (const idField of ['Order__c', 'Quote__c']) {
+                    if (rec[idField] !== undefined && !/^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(rec[idField])) {
+                        return jsonRes(res, 400, { error: `row ${i + 1}: ${idField} is not a valid Salesforce Id` });
+                    }
+                }
+                if (rec.Quantity__c !== undefined) {
+                    const q = Number(rec.Quantity__c);
+                    if (!Number.isFinite(q)) return jsonRes(res, 400, { error: `row ${i + 1}: Quantity__c must be a number` });
+                    rec.Quantity__c = q;
+                }
+                records.push(rec);
+            }
+
+            const bodyFile = path.join(os.tmpdir(), `shipment_insert_${process.pid}_${Date.now()}.json`);
+            fs.writeFileSync(bodyFile, JSON.stringify({ allOrNone: true, records }), { mode: 0o600 });
+            let data;
+            try {
+                data = runSF(['api', 'request', 'rest', `/services/data/${RMA_API_VERSION}/composite/sobjects`,
+                              '--method', 'POST', '--body', `@${bodyFile}`, '--target-org', org]);
+            } finally {
+                try { fs.unlinkSync(bodyFile); } catch (_) {}
+            }
+            const results = Array.isArray(data) ? data : (data.result || data);
+            if (!Array.isArray(results)) return jsonRes(res, 500, { error: 'Unexpected response from Salesforce', detail: JSON.stringify(results).slice(0, 300) });
+            const failed = results.map((r, i) => ({ row: i + 1, r })).filter(x => !x.r.success);
+            if (failed.length) {
+                const msgs = failed.map(x => `row ${x.row}: ${(x.r.errors || []).map(e => e.message).filter(m => !/Allor?None|rolled back/i.test(m)).join('; ') || 'rolled back (another row failed)'}`);
+                console.error('[shipment-insert] rejected, nothing inserted:', msgs.join(' | '));
+                return jsonRes(res, 200, { success: false, inserted: 0, errors: msgs });
+            }
+            console.log(`[shipment-insert] inserted ${results.length} record(s) in ${org}`);
+            return jsonRes(res, 200, { success: true, inserted: results.length, ids: results.map(r => r.id) });
+        } catch (err) {
+            let msg = err.message;
+            if (err.stdout) {
+                try {
+                    const j = JSON.parse(err.stdout);
+                    msg = (Array.isArray(j) ? (j[0] && j[0].message) : (j.message || (j.result && j.result[0] && j.result[0].message))) || msg;
+                } catch (_) {}
+            }
+            console.error('[shipment-insert error]', msg);
+            return jsonRes(res, 500, { error: msg });
+        }
+    }
+
+    /* ── GET /api/order-ids-by-number?numbers=157279,157280&org=rbkqa — Order Id for each order number (PO & Shipping Update) ──
+       Order numbers that Salesforce does not return are simply absent from the result. */
+    if (pathname === '/api/order-ids-by-number') {
+        const org = searchParams.get('org') || '';
+        if (org && !/^[A-Za-z0-9._@-]+$/.test(org)) return jsonRes(res, 400, { error: 'invalid org' });
+        const numbers = [...new Set((searchParams.get('numbers') || '').split(',').map(s => s.trim()).filter(Boolean))];
+        if (!numbers.length) return jsonRes(res, 400, { error: 'numbers parameter is required' });
+        if (numbers.length > ORDER_UPDATE_MAX_ROWS) return jsonRes(res, 400, { error: `at most ${ORDER_UPDATE_MAX_ROWS} order numbers` });
+        const badNum = numbers.find(n => !/^[A-Za-z0-9-]{1,30}$/.test(n));
+        if (badNum) return jsonRes(res, 400, { error: `${badNum} is not a valid order number` });
+        const soql = `select Id, OrderNumber from Order where OrderNumber in (${numbers.map(n => `'${n}'`).join(',')})`;
+        const args = ['data', 'query', '--query', soql, '--json'];
+        if (org) args.push('--target-org', org);
+        try {
+            const data = runSF(args);
+            const orders = (data.result?.records || []).map(r => ({ orderNumber: r.OrderNumber || '', orderId: r.Id }));
+            return jsonRes(res, 200, { success: true, orders });
+        } catch (err) {
+            let msg = err.message;
+            if (err.stdout) { try { msg = JSON.parse(err.stdout).message || msg; } catch {} }
+            console.error('[SF CLI order-ids-by-number error]', msg);
+            return jsonRes(res, 500, { error: msg });
+        }
+    }
+
+    /* ── GET /api/order-products?ids=801...,801...&org=rbkqa — each Order's number and product names (PO & Shipping Update) ──
+       Orders that Salesforce does not return are simply absent from the result. */
+    if (pathname === '/api/order-products') {
+        const org = searchParams.get('org') || '';
+        if (org && !/^[A-Za-z0-9._@-]+$/.test(org)) return jsonRes(res, 400, { error: 'invalid org' });
+        const ids = (searchParams.get('ids') || '').split(',').map(s => s.trim()).filter(Boolean);
+        if (!ids.length) return jsonRes(res, 400, { error: 'ids parameter is required' });
+        if (ids.length > ORDER_UPDATE_MAX_ROWS) return jsonRes(res, 400, { error: `at most ${ORDER_UPDATE_MAX_ROWS} ids` });
+        const badId = ids.find(i => !/^801[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/.test(i));
+        if (badId) return jsonRes(res, 400, { error: `${badId} is not a valid Order Id (starts with 801)` });
+        const soql = `select Id, OrderNumber, (select Product2.Name from OrderItems) from Order where Id in (${ids.map(i => `'${i}'`).join(',')})`;
+        const args = ['data', 'query', '--query', soql, '--json'];
+        if (org) args.push('--target-org', org);
+        try {
+            const data = runSF(args);
+            const orders = (data.result?.records || []).map(r => ({
+                orderId: r.Id,
+                orderNumber: r.OrderNumber || '',
+                products: [...new Set((r.OrderItems?.records || []).map(it => it.Product2?.Name).filter(Boolean))],
+            }));
+            return jsonRes(res, 200, { success: true, orders });
+        } catch (err) {
+            let msg = err.message;
+            if (err.stdout) { try { msg = JSON.parse(err.stdout).message || msg; } catch {} }
+            console.error('[SF CLI order-products error]', msg);
+            return jsonRes(res, 500, { error: msg });
+        }
+    }
+
+    /* ── POST /api/order-update — update existing Order records (PO / shipping details) ──
+       Body: { org, rows: [{ Id, field: value, ... }] }.
+       Only the fields in ORDER_UPDATE_FIELDS are accepted, so this cannot be pointed at any other field.
+       Uses the REST composite API (PATCH) with allOrNone, so one bad row changes nothing. */
+    if (req.method === 'POST' && pathname === '/api/order-update') {
+        try {
+            const { org, rows } = await readBody(req);
+            if (!org || typeof org !== 'string' || !/^[A-Za-z0-9._@-]+$/.test(org)) return jsonRes(res, 400, { error: 'org is required' });
+            if (!Array.isArray(rows) || !rows.length) return jsonRes(res, 400, { error: 'rows must be a non-empty array' });
+            if (rows.length > ORDER_UPDATE_MAX_ROWS) return jsonRes(res, 400, { error: `at most ${ORDER_UPDATE_MAX_ROWS} rows per update` });
+
+            const records = [];
+            const seenIds = new Set();
+            for (let i = 0; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row || typeof row !== 'object' || Array.isArray(row)) return jsonRes(res, 400, { error: `row ${i + 1} is not an object` });
+                const extra = Object.keys(row).filter(k => k !== 'Id' && k !== 'nullFields' && !ORDER_UPDATE_FIELDS.includes(k));
+                if (extra.length) return jsonRes(res, 400, { error: `row ${i + 1}: field(s) not allowed: ${extra.join(', ')}` });
+                if (typeof row.Id !== 'string' || !/^801[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/.test(row.Id)) {
+                    return jsonRes(res, 400, { error: `row ${i + 1}: Id is not a valid Order Id (starts with 801)` });
+                }
+                if (seenIds.has(row.Id)) return jsonRes(res, 400, { error: `row ${i + 1}: duplicate Id ${row.Id}` });
+                seenIds.add(row.Id);
+                const rec = { attributes: { type: 'Order' }, Id: row.Id };
+                for (const k of ORDER_UPDATE_FIELDS) {
+                    const v = row[k];
+                    if (v === undefined || v === null || v === '') continue;   /* blank = leave as is */
+                    if (ORDER_UPDATE_BOOLEAN_FIELDS.includes(k)) {
+                        if (typeof v !== 'boolean') return jsonRes(res, 400, { error: `row ${i + 1}: ${k} must be true or false` });
+                    } else if (typeof v !== 'string') {
+                        return jsonRes(res, 400, { error: `row ${i + 1}: ${k} must be text` });
+                    }
+                    rec[k] = v;
+                }
+                if (row.nullFields !== undefined) {
+                    if (!Array.isArray(row.nullFields) || row.nullFields.some(f => !ORDER_UPDATE_NULLABLE_FIELDS.includes(f))) {
+                        return jsonRes(res, 400, { error: `row ${i + 1}: nullFields may only list: ${ORDER_UPDATE_NULLABLE_FIELDS.join(', ')}` });
+                    }
+                    for (const f of row.nullFields) {
+                        if (rec[f] !== undefined) return jsonRes(res, 400, { error: `row ${i + 1}: ${f} has a value and is also listed in nullFields` });
+                        rec[f] = null;   /* explicit null clears the field */
+                    }
+                }
+                if (Object.keys(rec).length <= 2) return jsonRes(res, 400, { error: `row ${i + 1}: nothing to update` });
+                records.push(rec);
+            }
+
+            const bodyFile = path.join(os.tmpdir(), `order_update_${process.pid}_${Date.now()}.json`);
+            fs.writeFileSync(bodyFile, JSON.stringify({ allOrNone: true, records }), { mode: 0o600 });
+            let data;
+            try {
+                data = runSF(['api', 'request', 'rest', `/services/data/${RMA_API_VERSION}/composite/sobjects`,
+                              '--method', 'PATCH', '--body', `@${bodyFile}`, '--target-org', org]);
+            } finally {
+                try { fs.unlinkSync(bodyFile); } catch (_) {}
+            }
+            const results = Array.isArray(data) ? data : (data.result || data);
+            if (!Array.isArray(results)) return jsonRes(res, 500, { error: 'Unexpected response from Salesforce', detail: JSON.stringify(results).slice(0, 300) });
+            const failed = results.map((r, i) => ({ row: i + 1, id: records[i] && records[i].Id, r })).filter(x => !x.r.success);
+            if (failed.length) {
+                const msgs = failed.map(x => `row ${x.row} (${x.id}): ${(x.r.errors || []).map(e => e.message).filter(m => !/Allor?None|rolled back/i.test(m)).join('; ') || 'rolled back (another row failed)'}`);
+                console.error('[order-update] rejected, nothing updated:', msgs.join(' | '));
+                return jsonRes(res, 200, { success: false, updated: 0, errors: msgs });
+            }
+            console.log(`[order-update] updated ${results.length} order(s) in ${org}`);
+            return jsonRes(res, 200, { success: true, updated: results.length, ids: results.map(r => r.id) });
+        } catch (err) {
+            let msg = err.message;
+            if (err.stdout) {
+                try {
+                    const j = JSON.parse(err.stdout);
+                    msg = (Array.isArray(j) ? (j[0] && j[0].message) : (j.message || (j.result && j.result[0] && j.result[0].message))) || msg;
+                } catch (_) {}
+            }
+            console.error('[order-update error]', msg);
+            return jsonRes(res, 500, { error: msg });
+        }
+    }
+
+    /* ── GET /api/order-asset-info?ids=801...,801...&org=rbkqa — each Order's RH / RHA Quote lines, plus the "Unassigned" Account every Asset is created on (PO & Shipping Update, Asset Creation) ──
+       Orders that Salesforce does not return are simply absent from the result. RHA names start with RH, so one LIKE 'RH%' covers both. */
+    if (pathname === '/api/order-asset-info') {
+        const org = searchParams.get('org') || '';
+        if (org && !/^[A-Za-z0-9._@-]+$/.test(org)) return jsonRes(res, 400, { error: 'invalid org' });
+        const ids = (searchParams.get('ids') || '').split(',').map(s => s.trim()).filter(Boolean);
+        if (!ids.length) return jsonRes(res, 400, { error: 'ids parameter is required' });
+        if (ids.length > ORDER_UPDATE_MAX_ROWS) return jsonRes(res, 400, { error: `at most ${ORDER_UPDATE_MAX_ROWS} ids` });
+        const badId = ids.find(i => !/^801[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/.test(i));
+        if (badId) return jsonRes(res, 400, { error: `${badId} is not a valid Order Id (starts with 801)` });
+        const soql = `select Id, OrderNumber, SBQQ__Quote__c, SBQQ__Quote__r.Name from Order where Id in (${ids.map(i => `'${i}'`).join(',')})`;
+        const args = ['data', 'query', '--query', soql, '--json'];
+        if (org) args.push('--target-org', org);
+        try {
+            const data = runSF(args);
+            const found = data.result?.records || [];
+            /* every Asset goes on the Account named exactly "Unassigned"; looked up by name because the Id differs between orgs.
+               Only used when exactly one such Account exists, so it can never silently pick the wrong one. */
+            const acctArgs = ['data', 'query', '--query', `select Id, Name from Account where Name = 'Unassigned' limit 2`, '--json'];
+            if (org) acctArgs.push('--target-org', org);
+            const acctRecs = runSF(acctArgs).result?.records || [];
+            const unassigned = acctRecs.length === 1 ? { id: acctRecs[0].Id, name: acctRecs[0].Name } : null;
+            const unassignedProblem = acctRecs.length === 0 ? 'no Account named "Unassigned" found' : acctRecs.length > 1 ? 'more than one Account is named "Unassigned"' : '';
+            /* the quote lines of those Orders' quotes whose product starts with RH (this includes RHA) */
+            const quoteIds = [...new Set(found.map(r => r.SBQQ__Quote__c).filter(q => /^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(q || '')))];
+            const linesByQuote = {};
+            if (quoteIds.length) {
+                const lineSoql = `select Id, SBQQ__Quote__c, SBQQ__Product__c, SBQQ__Product__r.Name, SBQQ__Quantity__c from SBQQ__QuoteLine__c where SBQQ__Quote__c in (${quoteIds.map(q => `'${q}'`).join(',')}) and SBQQ__Product__r.Name like 'RH%' order by SBQQ__Quote__c, SBQQ__Number__c`;
+                const lineArgs = ['data', 'query', '--query', lineSoql, '--json'];
+                if (org) lineArgs.push('--target-org', org);
+                for (const l of (runSF(lineArgs).result?.records || [])) {
+                    (linesByQuote[l.SBQQ__Quote__c] = linesByQuote[l.SBQQ__Quote__c] || []).push({
+                        lineId: l.Id, productId: l.SBQQ__Product__c || '', productName: l.SBQQ__Product__r?.Name || '', quantity: l.SBQQ__Quantity__c,
+                    });
+                }
+            }
+            const orders = found.map(r => ({
+                orderId: r.Id,
+                orderNumber: r.OrderNumber || '',
+                quoteId: r.SBQQ__Quote__c || '',
+                quoteName: r.SBQQ__Quote__r?.Name || '',
+                items: linesByQuote[r.SBQQ__Quote__c] || [],
+            }));
+            return jsonRes(res, 200, { success: true, orders, unassigned, unassignedProblem });
+        } catch (err) {
+            let msg = err.message;
+            if (err.stdout) { try { msg = JSON.parse(err.stdout).message || msg; } catch {} }
+            console.error('[SF CLI order-asset-info error]', msg);
+            return jsonRes(res, 500, { error: msg });
+        }
+    }
+
+    /* ── POST /api/asset-create — insert Asset records (PO & Shipping Update, Asset Creation) ──
+       Body: { org, rows: [{ Name, SerialNumber, serial_number__c, Product2Id, AccountId }] }.
+       Only the fields in ASSET_CREATE_FIELDS are accepted, so this cannot be pointed at any other field or object.
+       Uses the REST composite API (POST) with allOrNone, so one bad row inserts nothing. */
+    if (req.method === 'POST' && pathname === '/api/asset-create') {
+        try {
+            const { org, rows } = await readBody(req);
+            if (!org || typeof org !== 'string' || !/^[A-Za-z0-9._@-]+$/.test(org)) return jsonRes(res, 400, { error: 'org is required' });
+            if (!Array.isArray(rows) || !rows.length) return jsonRes(res, 400, { error: 'rows must be a non-empty array' });
+            if (rows.length > ASSET_CREATE_MAX_ROWS) return jsonRes(res, 400, { error: `at most ${ASSET_CREATE_MAX_ROWS} rows per insert` });
+
+            const records = [];
+            for (let i = 0; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row || typeof row !== 'object' || Array.isArray(row)) return jsonRes(res, 400, { error: `row ${i + 1} is not an object` });
+                const extra = Object.keys(row).filter(k => !ASSET_CREATE_FIELDS.includes(k));
+                if (extra.length) return jsonRes(res, 400, { error: `row ${i + 1}: field(s) not allowed: ${extra.join(', ')}` });
+                const rec = { attributes: { type: 'Asset' } };
+                for (const k of ASSET_CREATE_FIELDS) {
+                    const v = row[k];
+                    if (v === undefined || v === null || v === '') continue;   /* blank = leave unset */
+                    if (typeof v !== 'string') return jsonRes(res, 400, { error: `row ${i + 1}: ${k} must be text` });
+                    rec[k] = v;
+                }
+                if (!rec.Name) return jsonRes(res, 400, { error: `row ${i + 1}: Name is required` });
+                if (!rec.AccountId) return jsonRes(res, 400, { error: `row ${i + 1}: AccountId is required` });
+                if (!/^001[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/.test(rec.AccountId)) return jsonRes(res, 400, { error: `row ${i + 1}: AccountId is not a valid Account Id (starts with 001)` });
+                if (rec.Product2Id !== undefined && !/^01t[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/.test(rec.Product2Id)) return jsonRes(res, 400, { error: `row ${i + 1}: Product2Id is not a valid Product Id (starts with 01t)` });
+                records.push(rec);
+            }
+
+            const bodyFile = path.join(os.tmpdir(), `asset_create_${process.pid}_${Date.now()}.json`);
+            fs.writeFileSync(bodyFile, JSON.stringify({ allOrNone: true, records }), { mode: 0o600 });
+            let data;
+            try {
+                data = runSF(['api', 'request', 'rest', `/services/data/${RMA_API_VERSION}/composite/sobjects`,
+                              '--method', 'POST', '--body', `@${bodyFile}`, '--target-org', org]);
+            } finally {
+                try { fs.unlinkSync(bodyFile); } catch (_) {}
+            }
+            const results = Array.isArray(data) ? data : (data.result || data);
+            if (!Array.isArray(results)) return jsonRes(res, 500, { error: 'Unexpected response from Salesforce', detail: JSON.stringify(results).slice(0, 300) });
+            const failed = results.map((r, i) => ({ row: i + 1, r })).filter(x => !x.r.success);
+            if (failed.length) {
+                const msgs = failed.map(x => `row ${x.row}: ${(x.r.errors || []).map(e => e.message).filter(m => !/Allor?None|rolled back/i.test(m)).join('; ') || 'rolled back (another row failed)'}`);
+                console.error('[asset-create] rejected, nothing inserted:', msgs.join(' | '));
+                return jsonRes(res, 200, { success: false, inserted: 0, errors: msgs });
+            }
+            console.log(`[asset-create] inserted ${results.length} asset(s) in ${org}`);
+            return jsonRes(res, 200, { success: true, inserted: results.length, ids: results.map(r => r.id) });
+        } catch (err) {
+            let msg = err.message;
+            if (err.stdout) {
+                try {
+                    const j = JSON.parse(err.stdout);
+                    msg = (Array.isArray(j) ? (j[0] && j[0].message) : (j.message || (j.result && j.result[0] && j.result[0].message))) || msg;
+                } catch (_) {}
+            }
+            console.error('[asset-create error]', msg);
+            return jsonRes(res, 500, { error: msg });
         }
     }
 

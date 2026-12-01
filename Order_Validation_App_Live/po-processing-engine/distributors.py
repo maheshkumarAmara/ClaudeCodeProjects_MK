@@ -27,17 +27,22 @@ class Distributor:
     layout: str | None = None       # "module:DistributorLayout"
     sf_mapper: str | None = None    # "module:fn(quote, account, order) -> fields"; None = default mapper
     sf_line_hook: str | None = None # "module:fn(item, quote_line_record)" run on every pulled line item
+    number_format: str = ""         # "eu" when the PO prints '.' thousands and ',' decimals; read by Compare for header amounts
 
 
 _P = "pdf_engine.parsers."
+_I = _P + "inferred_layouts:"  # parsers for layouts with no real sample PO yet (see that module)
 _G = "pdf_engine.generator_"
 
 REGISTRY: tuple[Distributor, ...] = (
     # Legacy placeholders and the two layout-based distributors (hidden from the dropdown).
-    Distributor("pt-synnex-metrodata-indonesia", "PT. Synnex Metrodata Indonesia", hidden=True),
-    Distributor("pt-ecs-indo-jaya", "PT. ECS Indo Jaya", hidden=True),
+    # The parsers on these four read Compare PDF & JSON only: there is no generator or sample PDF yet.
+    Distributor("pt-synnex-metrodata-indonesia", "PT. Synnex Metrodata Indonesia", hidden=True,
+                parser=_I + "parse_synnex_metrodata_indonesia", number_format="eu"),
+    Distributor("pt-ecs-indo-jaya", "PT. ECS Indo Jaya", hidden=True, parser=_I + "parse_ecs_indonesia"),
     Distributor("hcl", "HCL POs", hidden=True),
-    Distributor("exclusive-networks-turkey", "Exclusive Networks Turkey", hidden=True),
+    Distributor("exclusive-networks-turkey", "Exclusive Networks Turkey", hidden=True,
+                parser=_I + "parse_exclusive_networks_turkey"),
     Distributor(
         "exclusive-networks-south-africa",
         "Exclusive Networks (South Africa)",
@@ -51,6 +56,15 @@ REGISTRY: tuple[Distributor, ...] = (
         hidden=True,
         layout="pdf_engine.layouts.arrow_ecs_sau:ARROW_ECS_SAU_LAYOUT",
     ),
+    # Layouts added from the field-mapping sheet's INFERRED sets: Compare PDF & JSON only (parser, no generator).
+    Distributor("Arrow ECS Canada", "Arrow ECS Canada", hidden=True, parser=_I + "parse_arrow_canada"),
+    Distributor("Exclusive Networks (Singapore)", "Exclusive Networks (Singapore)", hidden=True,
+                parser=_I + "parse_exclusive_networks_singapore"),
+    Distributor("Exclusive Networks (UK)", "Exclusive Networks (UK)", hidden=True,
+                parser=_I + "parse_exclusive_networks_uk"),
+    Distributor("Mindware (KSA)", "Mindware (KSA)", hidden=True, parser=_I + "parse_mindware_ksa"),
+    Distributor("Mindware (UAE)", "Mindware (UAE)", hidden=True, parser=_I + "parse_mindware_uae"),
+    Distributor("VSTECS Philippines", "VSTECS Philippines", hidden=True, parser=_I + "parse_vstecs_philippines"),
     # Slugs below match their data/templates/ folder names exactly.
     Distributor(
         "ADN Distribution GmbH",
@@ -58,6 +72,7 @@ REGISTRY: tuple[Distributor, ...] = (
         parser=_P + "adn_distribution_gmbh:parse_template",
         generator=_G + "adn:generate_adn_po",
         sf_mapper="salesforce_client:_map_fields_adn_distribution_gmbh",
+        number_format="eu",
     ),
     Distributor(
         "Arrow (Netherlands)",
@@ -72,6 +87,7 @@ REGISTRY: tuple[Distributor, ...] = (
         parser=_P + "computer_gross_spa:parse_template",
         generator=_G + "computer_gross_spa:generate_computer_gross_spa_po",
         sf_mapper="salesforce_client:_map_fields_computer_gross_spa",
+        number_format="eu",
     ),
     Distributor(
         "Exclusive Networks (Norway)",
@@ -80,7 +96,7 @@ REGISTRY: tuple[Distributor, ...] = (
         generator=_G + "exclusive_networks_norway:generate_exclusive_networks_norway_po",
         sf_mapper="salesforce_client:_map_fields_exclusive_networks_norway",
     ),
-    Distributor("HCL America, Inc.", "HCL America, Inc."),
+    Distributor("HCL America, Inc.", "HCL America, Inc.", parser=_I + "parse_hcl_us"),
     Distributor(
         "Ingram Micro Canada",
         "Ingram Micro Canada",
@@ -168,6 +184,18 @@ def get_generator(slug: str):
 
 def get_layout(slug: str):
     return _resolved(slug, "layout")
+
+
+def number_format(slug: str | None) -> str:
+    """"eu" or "": how this distributor's PO prints amounts. A layout-driven distributor says so itself
+    (layout.number_style); a parser-driven one sets number_format on its registry entry."""
+    d = get(slug)
+    if d is None:
+        return ""
+    if d.number_format:
+        return d.number_format
+    layout = get_layout(slug)
+    return "eu" if layout is not None and layout.number_style == "eu" else ""
 
 
 def get_sf_mapper(slug: str | None):

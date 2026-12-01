@@ -100,3 +100,61 @@
 
 .comp-note { display: block; margin-top: 0.25rem; font-size: 0.75rem; color: #6f9bb8; }
 .comp-note.error { color: #ff8a8a; }
+
+/* Size summary above the files table (total, after compression, count, largest). */
+.sz-stats {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 1.2rem;
+}
+
+.sz-stat {
+    flex: 1;
+    min-width: 150px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.8rem 1rem;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(136, 184, 212, 0.15);
+}
+
+.sz-stat-main {
+    flex: 1.4;
+    background: rgba(9, 132, 227, 0.12);
+    border-color: rgba(9, 132, 227, 0.4);
+}
+
+.sz-stat-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: #6f9bb8;
+}
+
+.sz-stat-value { font-size: 1.6rem; font-weight: 700; color: #dceef8; }
+.sz-stat-main .sz-stat-value { font-size: 2rem; color: #6cb8f5; }
+.sz-stat-sub { font-size: 0.75rem; color: #6f9bb8; word-break: break-all; }
+
+.sz-total-row td { font-weight: 700; color: #dceef8; border-top: 1px solid rgba(136, 184, 212, 0.3); }
+
+/* Per-file level picker in the files table. */
+.comp-table td.comp-level { white-space: nowrap; }
+.comp-level select { width: 190px; padding: 0.3rem 0.5rem; font-size: 0.8rem; }
+.comp-level input { width: 70px; margin-left: 0.4rem; padding: 0.3rem 0.4rem; font-size: 0.8rem; }
+.comp-unit { margin-left: 0.3rem; font-size: 0.75rem; color: #6f9bb8; }
+
+/* Click a heading to sort the files table by that column. */
+.comp-table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.comp-table th.sortable:hover { color: #dceef8; }
+.comp-table th.sortable.sorted { color: #6cb8f5; }
+.comp-table th.sortable:focus-visible { outline: 2px solid rgba(9, 132, 227, 0.7); outline-offset: -2px; }
+.sort-arrow { font-size: 0.65rem; }
+
+/* Expected size column. */
+.comp-table td.comp-muted { color: #6f9bb8; font-size: 0.8rem; }
+.comp-table td.comp-working { color: #6cb8f5; font-size: 0.8rem; }
+.comp-pct { margin-left: 0.45rem; font-size: 0.72rem; color: #55d6a0; }

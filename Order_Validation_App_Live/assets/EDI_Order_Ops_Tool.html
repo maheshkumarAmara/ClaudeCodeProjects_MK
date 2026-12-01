@@ -552,6 +552,29 @@
         color: var(--ov-text);
     }
 
+    /* JSON Response Unpacker: the two cards are the same height, so let the raw input stretch to fill its card instead of leaving a gap under it */
+    #jsonResponsePage .json-raw-card { display: flex; flex-direction: column; margin-bottom: 0; }
+    #jsonResponsePage .json-raw-card textarea#json_rawInput { flex: 1 1 auto; min-height: 20rem; resize: vertical; }
+    #jsonResponsePage .grid > .section-card { margin-bottom: 0; }
+    /* every button on this tab shares one size and shape (28px tall, 10px radius, 12px / 600); the Text / Tree view switches keep their grey and indigo colours */
+    #jsonResponsePage .json-tab-btn {
+        display: inline-flex; align-items: center; gap: 0.5rem;
+        height: 28px; padding: 0.375rem 0.75rem; border-radius: 10px;
+        font-size: 0.75rem; line-height: 1rem; font-weight: 600; letter-spacing: 0.3px;
+    }
+    /* the dark theme's grey (body.ov-theme .bg-slate-200 !important) outranked the original .json-tab-btn.active rule, so the selected view never showed; this one is more specific */
+    body.ov-theme #jsonResponsePage .json-tab-btn.active { background-color: #4f46e5 !important; color: #fff !important; }
+
+    /* ---- module tabs (POC Dates / Shipment Details / Lead Time / RMA Components) ---- */
+    .module-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 1rem; margin-bottom: 1.25rem; border-bottom: 1px solid rgba(255,255,255,0.10); }
+    .module-tab-btn {
+        padding: 7px 14px; border: 1px solid rgba(255,255,255,0.10); border-bottom: none; border-radius: 6px 6px 0 0;
+        background: rgba(255,255,255,0.04); color: #6a9abb; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .module-tab-btn:hover { color: #f0f8ff; }
+    .module-tab-btn.active { background: #0c1929; color: #0984e3; position: relative; top: 1px; }
+    .module-tab-btn:focus-visible { outline: 2px solid #0984e3; outline-offset: 1px; }
+
     /* ---- inputs ---- */
     body.ov-theme input, body.ov-theme select, body.ov-theme textarea {
         background-color: var(--ov-surface-2);
@@ -666,9 +689,11 @@
     <div class="text-center">
         <h1 class="text-2xl font-bold text-gray-800" id="mainTitle">EDI File Creation</h1>
         <div class="mt-2">
-            <label for="logicSelector" class="text-sm font-medium text-gray-600 mr-2">Select Module:</label>
-            <select id="logicSelector" class="rounded-md border-gray-300 shadow-sm">
+            <label for="otherModuleSelect" class="text-sm font-medium text-gray-600 mr-2">Select Module:</label>
+            <!-- logicSelector is the control every module reads. It stays in the page, hidden, and is driven by the tabs below and by the visible dropdown after it. -->
+            <select id="logicSelector" class="rounded-md border-gray-300 shadow-sm" style="display:none" aria-hidden="true" tabindex="-1">
                 <option value="" selected>— Select a Module —</option>
+                <option value="orderUpdate">PO &amp; Shipping Update</option>
                 <option value="leadTime">Lead Time Shipment</option>
                 <option value="pocDates">POC Dates</option>
                 <option value="shipmentDetails">Shipment Details (ASPEN)</option>
@@ -677,7 +702,14 @@
                 <option value="jsonResponse">JSON Response Unpacker</option>
                 <option value="entitlementLinksSR">Entitlement Links SR</option>
                 <option value="mspPayGo">MSP Pay Go Fulfillment</option>
+                <option value="rmaComponents">RMA Components</option>
            </select>
+            <select id="otherModuleSelect" class="rounded-md border-gray-300 shadow-sm">
+                <option value="" selected>— Other modules —</option>
+                <option value="ediDistributors">EDI Distributors</option>
+                <option value="ediGenerator">EDI Vendors</option>
+                <option value="entitlementLinksSR">Entitlement Links SR</option>
+            </select>
         </div>
     </div>
     <div class="text-right flex flex-col items-end gap-1">
@@ -694,6 +726,17 @@
             <button onclick="window.checkSFGlobal()" class="text-xs text-blue-500 hover:underline">Refresh</button>
         </div>
     </div>
+</div>
+
+<!-- Module tabs: each tab sets the Select Module dropdown above and fires its change event, so every module runs exactly as before -->
+<div id="moduleTabs" class="module-tabs" role="tablist" aria-label="Modules">
+    <button type="button" class="module-tab-btn" role="tab" data-module="orderUpdate">PO &amp; Shipping Update</button>
+    <button type="button" class="module-tab-btn" role="tab" data-module="pocDates">POC Dates</button>
+    <button type="button" class="module-tab-btn" role="tab" data-module="shipmentDetails">Shipment Details (ASPEN)</button>
+    <button type="button" class="module-tab-btn" role="tab" data-module="leadTime">Lead Time Shipment</button>
+    <button type="button" class="module-tab-btn" role="tab" data-module="rmaComponents">RMA Components</button>
+    <button type="button" class="module-tab-btn" role="tab" data-module="mspPayGo">MSP Pay Go Fulfillment</button>
+    <button type="button" class="module-tab-btn" role="tab" data-module="jsonResponse">JSON Response Unpacker</button>
 </div>
 
 
@@ -742,12 +785,12 @@
 <!-- ============================================= -->
 <div id="jsonResponsePage" class="page-container hidden">
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div class="section-card">
+        <div class="section-card json-raw-card">
             <div class="flex justify-between items-center mb-4">
                 <h2 class="text-lg font-semibold text-gray-700">Raw JSON Response</h2>
                 <div class="flex gap-2">
                     <button id="json_unpackBtn" class="action-button generate-button text-xs py-1.5 px-3">Unpack & Format</button>
-                    <button id="json_clearBtn" class="text-xs bg-slate-200 text-slate-600 font-semibold py-1.5 px-3 rounded-md hover:bg-slate-300 transition-colors">Clear</button>
+                    <button id="json_clearBtn" class="action-button bg-red-600 text-xs py-1.5 px-3" style="box-shadow:0 4px 18px rgba(220,38,38,0.35)">Clear</button>
                     <button id="json_helpBtn" class="action-button help-button text-xs py-1.5 px-3"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-question-circle" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/><path d="M5.255 5.786a.237.237 0 0 0 .241.247h.825c.138 0 .248-.113.266-.25.09-.656.54-1.134 1.342-1.134.686 0 1.314.343 1.314 1.168 0 .635-.374.927-.965 1.371-.673.489-1.206 1.06-1.168 1.987l.003.217a.25.25 0 0 0 .25.246h.811a.25.25 0 0 0 .25-.25v-.105c0-.718.273-.927 1.01-1.486.609-.463 1.244-.977 1.244-2.056 0-1.511-1.276-2.241-2.673-2.241-1.267 0-2.655.59-2.75 2.286zm1.557 5.763c0 .533.425.927 1.01.927.609 0 1.028-.394 1.028-.927 0-.552-.42-.94-1.029-.94-.584 0-1.009.388-1.009.94z"/></svg><span>Help</span></button>
                 </div>
             </div>
@@ -757,7 +800,7 @@
             <div class="flex justify-between items-center mb-4">
                 <h2 class="text-lg font-semibold text-gray-700">Formatted Result</h2>
                 <div class="flex gap-2">
-                    <button id="json_editBtn" class="text-xs bg-amber-600 text-white px-3 py-1.5 rounded hover:bg-amber-500">Edit JSON</button>
+                    <button id="json_editBtn" class="action-button bg-amber-600 text-xs py-1.5 px-3">Edit JSON</button>
                     <button id="json_copyBtn" class="action-button generate-button text-xs py-1.5 px-3">Copy Clean JSON</button>
                 </div>
             </div>
@@ -811,7 +854,10 @@
 <div id="shipmentDetailsPage" class="page-container hidden">
     <div class="section-card">
         <h2 class="text-lg font-semibold mb-4 text-gray-700">Quote Information</h2>
-        <input type="text" id="shipment_quoteNumber" placeholder="Quote Number *" class="form-input md:w-1/2"/>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <input type="text" id="shipment_quoteNumber" placeholder="Quote Number *" class="form-input"/>
+            <div id="shipment_orderInfo" class="text-xs text-gray-500 min-h-[2.5rem] flex items-center">Order Number and Order Id appear here after you enter the Quote Number.</div>
+        </div>
     </div>
     <div class="section-card">
         <div class="flex justify-between items-center mb-2">
@@ -825,7 +871,7 @@
         <textarea id="shipment_csvData" rows="6" class="w-full form-textarea p-3" placeholder="Paste SOQL results here..."></textarea>
         <div class="mt-4 flex gap-3">
             <button id="shipment_parseAndPopulateBtn" class="action-button generate-button">Parse & Populate</button>
-            <button id="shipment_clearBtn" class="text-xs bg-slate-200 text-slate-600 font-semibold py-1.5 px-3 rounded-md hover:bg-slate-300 transition-colors">Clear</button>
+            <button id="shipment_clearBtn" class="action-button bg-red-600">Clear</button>
         </div>
         <div id="shipment_lineItemTablesContainer"></div>
     </div>
@@ -833,6 +879,7 @@
         <div class="flex justify-between items-center mb-4">
             <h2 class="text-lg font-semibold text-gray-700">Shipment Details</h2>
             <div class="flex gap-2">
+                <button id="shipment_dataImportBtn" class="action-button bg-indigo-600">Data Import</button>
                 <button id="copyShipmentBtn" class="action-button bg-green-600">Copy</button>
                 <button id="addShipmentBtn" class="action-button generate-button">Add Shipment</button>
                 <button id="shipment_helpBtn" class="action-button help-button">
@@ -841,6 +888,7 @@
                 </button>
             </div>
         </div>
+        <p id="shipment_importResult" class="text-xs mb-2 hidden"></p>
         <div class="overflow-x-auto">
             <table id="shipmentDetailsTable" class="min-w-full">
                 <thead>
@@ -863,7 +911,76 @@
 </div>
 
 <!-- ============================================= -->
+<!-- PO & SHIPPING UPDATE PAGE (Order records)      -->
+<!-- ============================================= -->
+<div id="orderUpdatePage" class="page-container hidden">
+    <div class="section-card">
+        <div class="flex justify-between items-center mb-2">
+            <h2 class="text-lg font-semibold text-gray-700">Order Ids</h2>
+            <div class="flex gap-2">
+                <button id="ou_importBtn" class="action-button bg-indigo-600">Data Import</button>
+                <button id="ou_clearBtn" class="action-button bg-red-600" title="Clears the Order Number and Order Ids. Shared Values are kept.">Clear</button>
+                <button id="ou_copyBtn" class="action-button bg-green-600">Copy</button>
+            </div>
+        </div>
+        <div class="mb-3">
+            <label for="ou_orderNumbers" class="block text-sm font-medium text-gray-600 mb-1">Order Number</label>
+            <input type="text" id="ou_orderNumbers" class="form-input" autocomplete="off" spellcheck="false" placeholder="e.g. 157279 (several: separate with commas or spaces). The Order Ids box fills in automatically."/>
+            <p id="ou_numResult" class="text-xs mt-1 hidden"></p>
+        </div>
+        <label for="ou_orderIds" class="block text-sm font-medium text-gray-600 mb-1">Order Ids</label>
+        <textarea id="ou_orderIds" rows="4" class="w-full form-textarea p-3" placeholder="Paste Order Ids (801…), one per line or separated by commas, or enter Order Numbers in the field above"></textarea>
+        <p id="ou_result" class="text-xs mt-2 hidden"></p>
+        <div id="ou_previewContainer" class="mt-4"></div>
+    </div>
+    <div class="section-card">
+        <h2 class="text-lg font-semibold mb-1 text-gray-700">Shared Values</h2>
+        <p class="text-xs text-gray-500 mb-4">These values are written to every Order listed above. Defaults come from the sheet; change them here if needed. A blank field leaves that field unchanged on the Order. Sync to NetSuite is sent only when it is ticked; unticked, that field is skipped.</p>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Ship To Name</label><input type="text" id="ou_Ship_To_Name__c" class="form-input" value="Test"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">PO Number</label><input type="text" id="ou_PoNumber" class="form-input" value="14-80065-N"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Payment Terms</label><input type="text" id="ou_Payment_Terms__c" class="form-input" value="Net 30"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">PO Date</label><input type="date" id="ou_PoDate" class="form-input" value="2026-11-26"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">End User PO</label><input type="text" id="ou_End_User_PO__c" class="form-input" value="7047898"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Ship To Contact Name</label><input type="text" id="ou_ShipToContactName__c" class="form-input" value="Dan Trockey"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Ship To Email</label><input type="text" id="ou_Ship_to_Email__c" class="form-input" value="vchawla@amerihealthcaritas.com.sandbox.com"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Ship To Phone</label><input type="text" id="ou_Ship_To_Phone_Number__c" class="form-input" value="(310) 556-6646"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Shipping Country</label><input type="text" id="ou_ShippingCountry" class="form-input" value="United States"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Shipping Street</label><input type="text" id="ou_ShippingStreet" class="form-input" value="1880 Century Park E Ste 1600"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Shipping City</label><input type="text" id="ou_ShippingCity" class="form-input" value="Los Angeles"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Shipping State</label><input type="text" id="ou_ShippingState" class="form-input" value="California"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Shipping Postal Code</label><input type="text" id="ou_ShippingPostalCode" class="form-input" value="90067-1661"/></div>
+            <div><label class="block text-sm font-medium text-gray-600 mb-1">Shipping Method</label><input type="text" id="ou_Shipping_Method__c" class="form-input" value="FCA Origin"/></div>
+            <div class="md:col-span-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+                <p class="text-xs font-semibold text-amber-400 mb-2">RH rule: these 3 fields are set only on Orders that have an RH product (RHA does not count). Orders without one get all three cleared.</p>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div><label class="block text-sm font-medium text-gray-600 mb-1">Shipping Carrier</label><input type="text" id="ou_Shipping_Carrier__c" class="form-input" value="Watchpoint"/></div>
+                    <div><label class="block text-sm font-medium text-gray-600 mb-1">Service Level</label><input type="text" id="ou_Service_Level__c" class="form-input" value="Economy"/></div>
+                    <div><label class="block text-sm font-medium text-gray-600 mb-1">Shipping Account Number</label><input type="text" id="ou_Shipping_Account_Number__c" class="form-input" value="RUBREVSFO"/></div>
+                </div>
+                <p id="ou_rhSummary" class="text-xs text-gray-500 mt-2">Paste Order Ids above to see which Orders get these values and which get them cleared.</p>
+            </div>
+            <div class="flex items-end"><label class="flex items-center gap-2 text-sm text-gray-600 pb-2"><input type="checkbox" id="ou_Sync_to_NetSuite__c" checked/> Sync to NetSuite <span class="text-xs text-gray-500">(unticked = skipped)</span></label></div>
+        </div>
+    </div>
+    <div class="section-card" id="ac_section">
+        <div class="flex justify-between items-center mb-2">
+            <h2 class="text-lg font-semibold text-gray-700">Asset Creation</h2>
+            <div class="flex gap-2">
+                <button id="ac_loadBtn" class="action-button generate-button" title="Reads each Order listed above, finds its Quote, and builds one Asset row per RH or RHA Quote line">Load from Orders</button>
+                <button id="ac_createBtn" class="action-button bg-indigo-600" title="Creates the ticked Asset rows in Salesforce">Create Assets</button>
+                <button id="ac_clearBtn" class="action-button bg-red-600" title="Empties this table. The Orders above are kept.">Clear</button>
+            </div>
+        </div>
+        <p class="text-xs text-gray-500 mb-3">Looks up the Quote of each Order listed above and builds one Asset per unit of each RH or RHA Quote line (a line with quantity 2 gives two rows; other products are not included). The Account is always "Unassigned" (0014000001kaTn2AAE) and the Product comes from the Quote line. Each row gets a generated serial (RRR + date + time + a 2-digit number, e.g. RRR1707202609181705). That one value is written to Name, SerialNumber and serial_number__c. Edit the Serial Number and the Asset Name follows it, unless you have typed in the Asset Name yourself. Untick a row to skip it.</p>
+        <p id="ac_result" class="text-xs mb-2 hidden"></p>
+        <div id="ac_tableContainer"></div>
+    </div>
+</div>
+
+<!-- ============================================= -->
 <!-- POC DATES PAGE                                -->
+
 <!-- ============================================= -->
 <div id="pocDatesPage" class="page-container hidden">
     <div class="section-card">
@@ -1550,6 +1667,13 @@ fill="currentColor" viewBox="0 0 16 16">
 <span>Download EDI File</span>
 </button>
 
+<button id="disti_ediAnalyzerBtn" class="action-button validator-button" title="Open the EDI 850 Analyzer with this generated EDI already loaded">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+<path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1 1 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0"/>
+</svg>
+<span>EDI Analyzer</span>
+</button>
+
 <button id="disti_refreshBtn" class="action-button refresh-button">
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"
 fill="currentColor" viewBox="0 0 16 16">
@@ -2064,6 +2188,665 @@ How to Use This EDI Generator
 </div>
 
 <!-- ============================================= -->
+<!-- RMA COMPONENTS PAGE                           -->
+<!-- Builds the Salesforce import CSVs for the     -->
+<!-- hardware components of a parent Asset         -->
+<!-- (Chassis, Node, Drive, Power Supply, NIC,     -->
+<!-- Memory). Self-contained: every id is rma_*,   -->
+<!-- logic is in the "RMA COMPONENTS MODULE" script -->
+<!-- right after this block.                       -->
+<!-- ============================================= -->
+<div id="rmaComponentsPage" class="page-container hidden">
+    <div class="section-card">
+        <h2 class="text-lg font-semibold mb-4 text-gray-700">Parent Asset</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+                <input type="text" id="rma_assetId" placeholder="Parent Asset Id (15 or 18 characters) *" class="form-input" autocomplete="off" spellcheck="false"/>
+                <p id="rma_assetStatus" class="text-xs mt-1 text-gray-500">Paste the parent Asset Id. asset__c on every component fills from it.</p>
+            </div>
+            <div>
+                <input type="text" id="rma_clusterId" list="rma_clusterList" placeholder="Cluster Id (cluster__c on Node)" class="form-input" autocomplete="off" spellcheck="false"/>
+                <datalist id="rma_clusterList"></datalist>
+                <p id="rma_clusterStatus" class="text-xs mt-1 text-gray-500">Filled by Fetch from Salesforce (the oldest cluster of the asset's account), or paste one.</p>
+            </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 mt-4">
+            <button id="rma_sfFetchBtn" class="text-xs bg-emerald-600 text-white py-1.5 px-3 rounded hover:bg-emerald-700">Fetch from Salesforce</button>
+            <span id="rma_lastFetchedStamp" class="hidden text-xs text-slate-400 italic"></span>
+            <button id="rma_soqlCopyBtn" class="text-xs bg-slate-200 text-slate-700 font-semibold py-1 px-2 rounded-md">Copy SOQL</button>
+            <button id="rma_clearBtn" class="text-xs bg-slate-200 text-slate-600 font-semibold py-1.5 px-3 rounded-md hover:bg-slate-300 transition-colors">Clear</button>
+            <span class="text-xs text-gray-500 ml-2">Serial date (YYYYMMDD in new serials):</span>
+            <input type="date" id="rma_serialDate" class="rounded" style="width:11rem;"/>
+            <button id="rma_helpBtn" class="action-button help-button ml-auto">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-question-circle" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/><path d="M5.255 5.786a.237.237 0 0 0 .241.247h.825c.138 0 .248-.113.266-.25.09-.656.54-1.134 1.342-1.134.686 0 1.314.343 1.314 1.168 0 .635-.374.927-.965 1.371-.673.489-1.206 1.06-1.168 1.987l.003.217a.25.25 0 0 0 .25.246h.811a.25.25 0 0 0 .25-.25v-.105c0-.718.273-.927 1.01-1.486.609-.463 1.244-.977 1.244-2.056 0-1.511-1.276-2.241-2.673-2.241-1.267 0-2.655.59-2.75 2.286zm1.557 5.763c0 .533.425.927 1.01.927.609 0 1.028-.394 1.028-.927 0-.552-.42-.94-1.029-.94-.584 0-1.009.388-1.009.94z"/></svg>
+                <span>Help</span>
+            </button>
+        </div>
+    </div>
+
+    <div id="rma_sections"></div>
+    <datalist id="rma_dl_chassis"></datalist>
+    <datalist id="rma_dl_node"></datalist>
+
+    <!-- Lookup Ids, part 1 of 2: Chassis (Node's chassis__c reads these) -->
+    <div class="section-card" id="rma_lookupChassisCard">
+        <h2 class="text-lg font-semibold mb-1 text-gray-700">Chassis Ids</h2>
+        <p class="text-xs text-gray-500 mb-4">Node needs the Chassis record Ids (<code>chassis__c</code>). They load by themselves right after you Data Import Chassis. Use these buttons only for chassis records that were imported another way (or run the SOQL yourself and paste Name, Id).</p>
+        <div class="flex flex-wrap items-center gap-2 mb-2">
+            <button id="rma_fetchChassisBtn" class="text-xs bg-emerald-600 text-white py-1.5 px-3 rounded hover:bg-emerald-700">Fetch from Salesforce</button>
+            <button id="rma_copyChassisSoqlBtn" class="text-xs bg-slate-200 text-slate-700 font-semibold py-1 px-2 rounded-md">Copy SOQL</button>
+            <span id="rma_lookupInfo_chassis" class="text-xs text-slate-400 italic">No chassis Ids loaded.</span>
+        </div>
+        <textarea id="rma_chassisPaste" rows="3" class="w-full form-textarea p-3 font-mono text-xs" placeholder="Or paste SOQL results here (Name, Id per line)..."></textarea>
+        <button id="rma_applyChassisBtn" class="mt-2 text-xs bg-slate-200 text-slate-600 font-semibold py-1.5 px-3 rounded-md hover:bg-slate-300 transition-colors">Use pasted results</button>
+    </div>
+
+    <!-- Lookup Ids, part 2 of 2: Node (Drive, NIC and Memory's node__c read these) -->
+    <div class="section-card" id="rma_lookupNodeCard">
+        <h2 class="text-lg font-semibold mb-1 text-gray-700">Node Ids</h2>
+        <p class="text-xs text-gray-500 mb-4">Drive, NIC and Memory need the Node record Ids (<code>node__c</code>). They load by themselves right after you Data Import Node. Use these buttons only for node records that were imported another way (or run the SOQL yourself and paste Name, Id).</p>
+        <div class="flex flex-wrap items-center gap-2 mb-2">
+            <button id="rma_fetchNodeBtn" class="text-xs bg-emerald-600 text-white py-1.5 px-3 rounded hover:bg-emerald-700">Fetch from Salesforce</button>
+            <button id="rma_copyNodeSoqlBtn" class="text-xs bg-slate-200 text-slate-700 font-semibold py-1 px-2 rounded-md">Copy SOQL</button>
+            <span id="rma_lookupInfo_node" class="text-xs text-slate-400 italic">No node Ids loaded.</span>
+        </div>
+        <textarea id="rma_nodePaste" rows="3" class="w-full form-textarea p-3 font-mono text-xs" placeholder="Or paste SOQL results here (Name, Id per line)..."></textarea>
+        <button id="rma_applyNodeBtn" class="mt-2 text-xs bg-slate-200 text-slate-600 font-semibold py-1.5 px-3 rounded-md hover:bg-slate-300 transition-colors">Use pasted results</button>
+    </div>
+</div>
+
+<!-- ============================================= -->
+<!-- RMA COMPONENTS MODULE (self-contained)        -->
+<!-- Only touches rma_* elements and the shared    -->
+<!-- helpers window.EMT / sfErrMsg / stampLastFetched. -->
+<!-- Lookups reuse the bridge's /api/entitlement-links-soql (it accepts a soql parameter). -->
+<!-- ============================================= -->
+<script>
+(function () {
+    'use strict';
+
+    var $ = function (id) { return document.getElementById(id); };
+    var MAX_ROWS = 20;
+    var ASSET_RE = /^02i[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/;
+    var SFID_RE = /^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/;
+    var NOT_FOUND = 'NOT FOUND';
+    var BTN = 'text-xs bg-slate-200 text-slate-700 font-semibold py-1 px-3 rounded-md hover:bg-slate-300 transition-colors';
+
+    /* One entry per component tab of the template. csv = the import columns, in order. */
+    var SECTIONS = [
+        { key: 'chassis', title: '1. Chassis', file: '1_Chassis.csv', prefix: 'CHASIS1', csv: ['Name', 'asset__c', 'serial_number__c'] },
+        { key: 'node', title: '2. Node', file: '2_Node.csv', prefix: 'NODE1', csv: ['Name', 'asset__c', 'serial_number__c', 'chassis__c', 'cluster__c'],
+          parent: { kind: 'chassis', fk: 'chassis__c', label: 'Chassis serial' }, cluster: true },
+        { key: 'drive', title: '3. Drive', file: '3_Drive.csv', prefix: 'DRIVE', csv: ['Name', 'asset__c', 'serial_number__c', 'node__c', 'type__c'],
+          parent: { kind: 'node', fk: 'node__c', label: 'Node serial' }, type: true },
+        { key: 'power', title: '3. Power Supply', file: '3_Power_Supply.csv', prefix: 'PWS', csv: ['Name', 'asset__c', 'serial_number__c'] },
+        { key: 'nic', title: '3. NIC', file: '3_NIC.csv', prefix: 'NetworkInterfaceCard', csv: ['Name', 'asset__c', 'serial_number__c', 'node__c'],
+          parent: { kind: 'node', fk: 'node__c', label: 'Node serial' } },
+        { key: 'memory', title: '3. Memory', file: '3_Memory.csv', prefix: 'MMRY', csv: ['Name', 'asset__c', 'serial_number__c', 'node__c'],
+          parent: { kind: 'node', fk: 'node__c', label: 'Node serial' } }
+    ];
+
+    var state = {
+        rows: {},                                  /* key -> [{serial, parent, type, _ui}] */
+        maps: { chassis: {}, node: {} },           /* record Name -> Id, loaded after each import */
+        mapsAsset: '',                             /* the Asset Id the maps were loaded for */
+        assetInfo: null,                           /* {id, text} from Fetch from Salesforce */
+        importing: false,                          /* true while a Data Import is running (blocks a second click) */
+        importedSig: {},                           /* key -> the table as it was imported; equal again = nothing new to import */
+        result: {}                                 /* key -> short text about the last import */
+    };
+    SECTIONS.forEach(function (s) { state.rows[s.key] = []; });
+    var OBJECTS = { chassis: 'Chassis__c', node: 'Node__c', drive: 'Drive__c', power: 'Power_Supply__c', nic: 'NIC__c', memory: 'Memory__c' };
+
+    /* ---------- small helpers ---------- */
+    function mk(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text != null) e.textContent = text;
+        return e;
+    }
+    function toast(msg) {
+        var b = $('messageBox');
+        if (!b) return;
+        b.textContent = msg;
+        b.classList.add('visible');
+        setTimeout(function () { b.classList.remove('visible'); }, 2000);
+    }
+    function copyText(text, msg) {
+        var fallback = function () {
+            var ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.top = '-9999px';
+            document.body.appendChild(ta); ta.select();
+            try { if (document.execCommand('copy')) toast(msg); } catch (e) { toast('Failed to copy'); }
+            document.body.removeChild(ta);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { toast(msg); }, fallback);
+        } else { fallback(); }
+    }
+    function esc(s) { return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+    function assetId() { return ($('rma_assetId').value || '').trim(); }
+    function assetValid() { return ASSET_RE.test(assetId()); }
+    function clusterValue() { return ($('rma_clusterId').value || '').trim(); }
+    function serialDateStr() {
+        var v = ($('rma_serialDate').value || '').replace(/-/g, '');
+        if (/^\d{8}$/.test(v)) return v;
+        var d = new Date();
+        return String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    }
+    function highlight(el) { if (window.highlightRequired) window.highlightRequired(el); }
+    function failMsg(err) {
+        if (err instanceof TypeError) return 'Bridge server offline. Run: node sf-bridge-server.js';
+        return (window.sfErrMsg ? window.sfErrMsg(err.message) : err.message) || 'Fetch failed';
+    }
+
+    /* ---------- SOQL (the template's queries) ---------- */
+    function qAsset(id)   { return "SELECT Id, Name, Account.Name FROM Asset WHERE Id = '" + esc(id) + "'"; }
+    function qCluster(id) { return "SELECT Id, Name FROM Cluster__c WHERE account__c IN (SELECT AccountId FROM Asset WHERE Id = '" + esc(id) + "') ORDER BY CreatedDate"; }
+    function qChassis(id) { return "SELECT Name, Id FROM Chassis__c WHERE asset__c = '" + esc(id) + "'"; }
+    function qNode(id)    { return "SELECT Name, Id FROM Node__c WHERE asset__c = '" + esc(id) + "'"; }
+
+    async function runSoql(soql) {
+        var org = ($('sf_orgSelect') && $('sf_orgSelect').value) || 'rbkqa';
+        var params = new URLSearchParams({ soql: soql });
+        if (org) params.set('org', org);
+        var r = await fetch(window.SF_BRIDGE_URL + '/api/entitlement-links-soql?' + params);
+        var d = await r.json();
+        if (!d.success) throw new Error(d.error || 'Unknown error');
+        return d.records || [];
+    }
+
+    /* ---------- asset / cluster status ---------- */
+    function setStatus(el, text, tone) {
+        el.textContent = text;
+        el.className = 'text-xs mt-1 ' + (tone === 'ok' ? 'text-emerald-600' : tone === 'bad' ? 'text-red-600' : 'text-gray-500');
+    }
+    function updateAssetStatus() {
+        var el = $('rma_assetStatus'), id = assetId();
+        if (!id) return setStatus(el, 'Paste the parent Asset Id. asset__c on every component fills from it.', '');
+        if (!assetValid()) return setStatus(el, 'Not a valid Asset Id: expected 15 or 18 characters starting with 02i.', 'bad');
+        if (state.assetInfo && state.assetInfo.id === id) return setStatus(el, state.assetInfo.text, 'ok');
+        setStatus(el, 'Valid Asset Id (' + id.length + ' chars). Click Fetch from Salesforce to confirm it exists.', 'ok');
+    }
+
+    /* ---------- parent (chassis / node) resolution ---------- */
+    function resolveParent(helper, kind) {
+        var map = state.maps[kind], keys = Object.keys(map);
+        helper = (helper || '').trim();
+        if (helper) {
+            if (Object.prototype.hasOwnProperty.call(map, helper)) return { id: map[helper] };
+            var lower = helper.toLowerCase();
+            for (var i = 0; i < keys.length; i++) { if (keys[i].toLowerCase() === lower) return { id: map[keys[i]] }; }
+            return { id: '', why: kind + ' serial "' + helper + '" is not in the loaded Ids' };
+        }
+        if (keys.length === 1) return { id: map[keys[0]] };
+        if (!keys.length) return { id: '', why: 'no ' + kind + ' Ids loaded yet' };
+        return { id: '', why: 'several ' + kind + 's are loaded, type the parent serial' };
+    }
+
+    /* ---------- validation ---------- */
+    function problems(sec) {
+        var out = [], rows = state.rows[sec.key], seen = {};
+        if (!assetValid()) out.push(assetId() ? 'Asset Id is not valid' : 'Enter the parent Asset Id');
+        if (sec.cluster && clusterValue() && !SFID_RE.test(clusterValue())) out.push('Cluster Id is not a valid Id');
+        rows.forEach(function (row, i) {
+            var n = 'Row ' + (i + 1) + ': ', s = row.serial.trim();
+            if (!s) out.push(n + 'serial is blank');
+            else if (seen[s]) out.push(n + 'serial "' + s + '" is duplicated');
+            seen[s] = true;
+            if (sec.type && row.type !== 'HDD' && row.type !== 'SSD') out.push(n + 'type__c must be HDD or SSD');
+            if (sec.parent) {
+                var res = resolveParent(row.parent, sec.parent.kind);
+                if (!res.id) out.push(n + sec.parent.fk + ' not resolved (' + res.why + ')');
+            }
+        });
+        return out;
+    }
+    function updateNotice(sec) {
+        var n = $('rma_notice_' + sec.key), rows = state.rows[sec.key];
+        if (!rows.length) { n.textContent = ''; return; }
+        var p = problems(sec);
+        if (p.length) {
+            n.className = 'text-xs text-red-600 mb-2';
+            n.textContent = p.slice(0, 3).join(' | ') + (p.length > 3 ? ' | +' + (p.length - 3) + ' more' : '');
+        } else {
+            n.className = 'text-xs text-emerald-600 mb-2';
+            n.textContent = 'Ready: ' + rows.length + ' row(s) can be exported.' + (sec.cluster && !clusterValue() ? ' (cluster__c is blank)' : '');
+        }
+    }
+
+    /* ---------- rows ---------- */
+    function setRo(input, value, tone) {
+        input.value = value;
+        input.classList.toggle('text-green-600', tone === 'ok');
+        input.classList.toggle('text-red-600', tone === 'bad');
+    }
+    function refreshDatalists() {
+        var fill = function (id, kind) {
+            var names = Object.keys(state.maps[kind]);
+            state.rows[kind].forEach(function (r) { if (r.serial.trim()) names.push(r.serial.trim()); });
+            var dl = $(id); dl.innerHTML = '';
+            names.filter(function (v, i) { return names.indexOf(v) === i; }).forEach(function (v) {
+                var o = document.createElement('option'); o.value = v; dl.appendChild(o);
+            });
+        };
+        fill('rma_dl_chassis', 'chassis');
+        fill('rma_dl_node', 'node');
+    }
+    function refreshDerived() {
+        SECTIONS.forEach(function (sec) {
+            var rows = state.rows[sec.key], counts = {};
+            rows.forEach(function (r) { var s = r.serial.trim(); if (s) counts[s] = (counts[s] || 0) + 1; });
+            rows.forEach(function (row) {
+                var ui = row._ui, s = row.serial.trim();
+                if (!ui) return;
+                ui.serial.classList.toggle('input-error', !s || counts[s] > 1);
+                setRo(ui.asset, assetValid() ? assetId() : (assetId() ? 'INVALID' : ''), assetValid() ? 'ok' : (assetId() ? 'bad' : ''));
+                if (sec.parent) {
+                    var res = resolveParent(row.parent, sec.parent.kind);
+                    setRo(ui.parentId, res.id || NOT_FOUND, res.id ? 'ok' : 'bad');
+                    ui.parentId.title = res.id ? '' : res.why;
+                }
+                if (ui.cluster) {
+                    var c = clusterValue();
+                    setRo(ui.cluster, c, c ? (SFID_RE.test(c) ? 'ok' : 'bad') : '');
+                }
+            });
+            updateNotice(sec);
+        });
+        refreshDatalists();
+    }
+    function nextSerial(sec) {
+        var used = {};
+        state.rows[sec.key].forEach(function (r) { used[r.serial.trim()] = true; });
+        var base = sec.prefix + serialDateStr() + '-';
+        for (var n = 1; n <= 999; n++) {
+            var s = base + String(n).padStart(3, '0');
+            if (!used[s]) return s;
+        }
+        return base + '001';
+    }
+    function renderSection(sec) {
+        var tbody = $('rma_tbody_' + sec.key), rows = state.rows[sec.key];
+        tbody.innerHTML = '';
+        rows.forEach(function (row) {
+            var tr = document.createElement('tr'), ui = {};
+            row._ui = ui;
+
+            var td = mk('td', 'text-center'), x = mk('button', 'text-red-500 font-bold', 'X');
+            x.title = 'Remove this row';
+            x.onclick = function () {
+                state.rows[sec.key] = state.rows[sec.key].filter(function (r) { return r !== row; });
+                renderSection(sec); refreshDerived();
+            };
+            td.appendChild(x); tr.appendChild(td);
+
+            td = mk('td'); ui.serial = mk('input'); ui.serial.type = 'text'; ui.serial.value = row.serial;
+            ui.serial.spellcheck = false; ui.serial.setAttribute('autocomplete', 'off');
+            ui.serial.oninput = function () { row.serial = ui.serial.value; refreshDerived(); };
+            td.appendChild(ui.serial); tr.appendChild(td);
+
+            td = mk('td'); ui.asset = mk('input'); ui.asset.type = 'text'; ui.asset.readOnly = true;
+            td.appendChild(ui.asset); tr.appendChild(td);
+
+            if (sec.type) {
+                td = mk('td'); var sel = mk('select');
+                ['SSD', 'HDD'].forEach(function (t) { var o = mk('option', null, t); o.value = t; sel.appendChild(o); });
+                sel.value = row.type;
+                sel.onchange = function () { row.type = sel.value; refreshDerived(); };
+                td.appendChild(sel); tr.appendChild(td);
+            }
+            if (sec.parent) {
+                /* The parent-serial helper column is hidden from the UI only (display:none); the input, row.parent and the
+                   resolution logic are unchanged, so removing the next line brings the column back. */
+                td = mk('td'); td.style.display = 'none'; var h = mk('input'); h.type = 'text'; h.value = row.parent; h.spellcheck = false;
+                h.setAttribute('list', sec.parent.kind === 'chassis' ? 'rma_dl_chassis' : 'rma_dl_node');
+                h.setAttribute('autocomplete', 'off');
+                h.placeholder = state.maps[sec.parent.kind] && Object.keys(state.maps[sec.parent.kind]).length === 1 ? 'auto (only one)' : 'type serial';
+                h.oninput = function () { row.parent = h.value; refreshDerived(); };
+                td.appendChild(h); tr.appendChild(td);
+
+                td = mk('td'); ui.parentId = mk('input'); ui.parentId.type = 'text'; ui.parentId.readOnly = true;
+                td.appendChild(ui.parentId); tr.appendChild(td);
+            }
+            if (sec.cluster) {
+                td = mk('td'); ui.cluster = mk('input'); ui.cluster.type = 'text'; ui.cluster.readOnly = true;
+                td.appendChild(ui.cluster); tr.appendChild(td);
+            }
+            tbody.appendChild(tr);
+        });
+        $('rma_count_' + sec.key).textContent = rows.length + ' / ' + MAX_ROWS + ' rows';
+    }
+    function addRow(sec) {
+        var rows = state.rows[sec.key];
+        if (rows.length >= MAX_ROWS) return toast('Limit is ' + MAX_ROWS + ' rows per component.');
+        var last = rows[rows.length - 1];
+        rows.push({ serial: nextSerial(sec), parent: last ? last.parent : '', type: last ? last.type : 'SSD' });
+        renderSection(sec); refreshDerived();
+    }
+
+    /* ---------- export ---------- */
+    function cellValue(sec, row, col) {
+        switch (col) {
+            case 'Name': case 'serial_number__c': return row.serial.trim();
+            case 'asset__c': return assetId();
+            case 'chassis__c': case 'node__c': return resolveParent(row.parent, sec.parent.kind).id;
+            case 'cluster__c': return clusterValue();
+            case 'type__c': return row.type;
+        }
+        return '';
+    }
+    function tableOf(sec, sep) {
+        var q = function (v) { return sep === ',' && /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v.replace(/[\t\r\n]/g, ' '); };
+        var lines = [sec.csv.map(q).join(sep)];
+        state.rows[sec.key].forEach(function (row) {
+            lines.push(sec.csv.map(function (c) { return q(String(cellValue(sec, row, c))); }).join(sep));
+        });
+        return lines.join('\n');
+    }
+    function exportable(sec) {
+        if (!state.rows[sec.key].length) { toast('Add at least one row first.'); return false; }
+        var p = problems(sec);
+        if (p.length) { toast(p[0]); updateNotice(sec); return false; }
+        return true;
+    }
+    /* ---------- Data Import: insert the section's rows into Salesforce ---------- */
+    function orgName() { return ($('sf_orgSelect') && $('sf_orgSelect').value) || 'rbkqa'; }
+    function rowObjects(sec) {
+        return state.rows[sec.key].map(function (row) {
+            var o = {};
+            sec.csv.forEach(function (c) { var v = String(cellValue(sec, row, c)); if (v !== '') o[c] = v; });
+            return o;
+        });
+    }
+    function importSig(sec) { return JSON.stringify([orgName(), rowObjects(sec)]); }
+    function showResult(sec, text, tone) {
+        var el = $('rma_result_' + sec.key);
+        el.textContent = text;
+        el.className = 'text-xs mb-2 ' + (tone === 'ok' ? 'text-emerald-600 font-semibold' : tone === 'bad' ? 'text-red-600' : 'text-gray-500');
+    }
+    function confirmImport(sec, org, count) {
+        return new Promise(function (resolve) {
+            var uat = /uat/i.test(org);
+            var ov = mk('div', 'fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50');
+            var box = mk('div', 'bg-white rounded-lg shadow-xl p-6 w-full max-w-md');
+            box.appendChild(mk('h3', 'text-lg font-semibold text-gray-800 mb-2', 'Import into Salesforce?'));
+            var p = mk('p', 'text-sm text-gray-700 mb-1');
+            p.appendChild(document.createTextNode('This creates '));
+            p.appendChild(mk('b', null, count + ' new ' + OBJECTS[sec.key] + ' record(s)'));
+            p.appendChild(document.createTextNode(' in '));
+            p.appendChild(mk('b', uat ? 'text-red-600' : null, org + (uat ? ' (UAT)' : '')));
+            p.appendChild(document.createTextNode(' for Asset ' + assetId() + '.'));
+            box.appendChild(p);
+            box.appendChild(mk('p', 'text-xs text-gray-500 mb-4', 'All rows are inserted together: if one is rejected, none are. Records already in Salesforce are not checked, so importing twice creates duplicates.'));
+            var row = mk('div', 'flex justify-end gap-2');
+            var no = mk('button', BTN, 'Cancel'), yes = mk('button', 'text-xs bg-emerald-600 text-white font-semibold py-1 px-3 rounded-md hover:bg-emerald-700', 'Import ' + count + ' record(s)');
+            var done = function (v) { document.removeEventListener('keydown', onKey); ov.remove(); resolve(v); };
+            var onKey = function (e) { if (e.key === 'Escape') done(false); };
+            no.onclick = function () { done(false); }; yes.onclick = function () { done(true); };
+            ov.onclick = function (e) { if (e.target === ov) done(false); };
+            document.addEventListener('keydown', onKey);
+            row.appendChild(no); row.appendChild(yes); box.appendChild(row); ov.appendChild(box);
+            document.body.appendChild(ov); no.focus();
+        });
+    }
+    async function dataImport(sec) {
+        if (state.importing) return;
+        if (!exportable(sec)) return;
+        var org = orgName(), objects = rowObjects(sec);
+        if (state.importedSig[sec.key] === importSig(sec)) {
+            return toast('These rows were already imported. Change or add rows first.');
+        }
+        if (!(await confirmImport(sec, org, objects.length))) return;
+        var btn = $('rma_import_' + sec.key);
+        state.importing = true; btn.disabled = true; btn.textContent = 'Importing…';
+        showResult(sec, 'Importing ' + objects.length + ' record(s) into ' + org + '…', '');
+        try {
+            var r = await fetch(window.SF_BRIDGE_URL + '/api/rma-insert', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ object: OBJECTS[sec.key], org: org, rows: objects })
+            });
+            var d = await r.json();
+            if (d.error) throw new Error(d.error);
+            if (!d.success) {
+                showResult(sec, 'Nothing was imported. ' + (d.errors || []).join(' | '), 'bad');
+                return toast('Import rejected by Salesforce. Nothing was inserted.');
+            }
+            state.importedSig[sec.key] = importSig(sec);
+            showResult(sec, 'Imported ' + d.inserted + ' record(s) into ' + org + '. Ids: ' + d.ids.join(', '), 'ok');
+            toast(d.inserted + ' ' + OBJECTS[sec.key] + ' record(s) imported');
+            /* the next sections need these new Ids, so load them now instead of making the user run Step A / Step B */
+            if (sec.key === 'chassis') await fetchLookup('chassis', true);
+            if (sec.key === 'node') await fetchLookup('node', true);
+        } catch (err) {
+            var msg = failMsg(err);
+            if (/not found/i.test(msg) && err.message === 'Not found') msg = 'The bridge is running an old version without Data Import. Restart it: node sf-bridge-server.js';
+            showResult(sec, 'Import failed: ' + msg + ' (check Salesforce before retrying, in case it partly went through)', 'bad');
+            toast('Import failed');
+        } finally {
+            state.importing = false; btn.disabled = false; btn.textContent = 'Data Import';
+        }
+    }
+
+    /* ---------- Salesforce ---------- */
+    function parseLookup(text) {
+        var map = {};
+        String(text || '').split(/\r?\n/).forEach(function (line) {
+            if (!line.trim()) return;
+            var parts = (line.match(/"[^"]*"|[^\t,]+/g) || []).map(function (p) { return p.replace(/^"|"$/g, '').trim(); })
+                .filter(function (p) { return p !== ''; });
+            var idIdx = -1, nameIdx = -1;
+            parts.forEach(function (p, i) { if (SFID_RE.test(p)) idIdx = i; });
+            if (idIdx < 0) return;
+            for (var i = 0; i < parts.length; i++) {
+                if (i !== idIdx && parts[i].charAt(0) !== '[' && parts[i].indexOf('/services/data') < 0) { nameIdx = i; break; }
+            }
+            if (nameIdx >= 0) map[parts[nameIdx]] = parts[idIdx];
+        });
+        return map;
+    }
+    function updateLookupInfo(kind) {
+        var n = Object.keys(state.maps[kind]).length, e = $('rma_lookupInfo_' + kind);
+        e.textContent = n ? n + ' ' + kind + ' Id(s) loaded' : 'No ' + kind + ' Ids loaded.';
+        e.className = n ? 'text-xs text-emerald-600 font-semibold' : 'text-xs text-slate-400 italic';
+    }
+    function setMap(kind, map) {
+        state.maps[kind] = map;
+        state.mapsAsset = assetValid() ? assetId() : '';
+        updateLookupInfo(kind);
+        SECTIONS.forEach(function (s) { if (s.parent && s.parent.kind === kind) renderSection(s); });
+        refreshDerived();
+    }
+    async function withBusy(btn, label, work) {
+        btn.disabled = true; btn.textContent = 'Fetching…';
+        try { await work(); }
+        catch (err) { toast(failMsg(err)); }
+        finally { btn.disabled = false; btn.textContent = label; }
+    }
+    function needAsset() {
+        if (assetValid()) return true;
+        highlight($('rma_assetId'));
+        toast(assetId() ? 'The Asset Id is not valid (02i…, 15 or 18 characters).' : 'Please enter the parent Asset Id first.');
+        return false;
+    }
+    async function fetchAsset() {
+        if (!needAsset()) return;
+        var id = assetId();
+        await withBusy($('rma_sfFetchBtn'), 'Fetch from Salesforce', async function () {
+            var res = await Promise.all([runSoql(qAsset(id)), runSoql(qCluster(id))]);
+            var asset = res[0][0], clusters = res[1];
+            if (!asset) {
+                state.assetInfo = null;
+                setStatus($('rma_assetStatus'), 'No Asset with this Id was found in the selected org.', 'bad');
+                return toast('No Asset found for this Id.');
+            }
+            var acct = asset.Account && asset.Account.Name ? ' | Account: ' + asset.Account.Name : '';
+            state.assetInfo = { id: id, text: 'Found: ' + (asset.Name || id) + acct };
+            updateAssetStatus();
+
+            var dl = $('rma_clusterList'); dl.innerHTML = '';
+            clusters.forEach(function (c) { var o = document.createElement('option'); o.value = c.Id; o.label = c.Name || c.Id; dl.appendChild(o); });
+            if (clusters.length) {
+                var ids = clusters.map(function (c) { return c.Id; });
+                if (!clusterValue() || ids.indexOf(clusterValue()) < 0) {
+                    $('rma_clusterId').value = ids[0];
+                    if (window.EMT) window.EMT.lsSet('rma_clusterId', ids[0]);
+                }
+                setStatus($('rma_clusterStatus'), clusters.length + ' cluster(s) on the account. Using ' + (clusters[0].Name || ids[0]) + ' (oldest) unless you change it.', 'ok');
+            } else {
+                setStatus($('rma_clusterStatus'), "No cluster found for this asset's account. Paste a Cluster Id or leave it blank.", '');
+            }
+            refreshDerived();
+            if (window.stampLastFetched) window.stampLastFetched('rma_lastFetchedStamp');
+            toast('Fetched from Salesforce');
+        });
+    }
+    async function fetchLookup(kind, afterImport) {
+        if (!needAsset()) return;
+        var id = assetId(), label = kind === 'chassis' ? 'Chassis' : 'Node';
+        await withBusy($('rma_fetch' + label + 'Btn'), 'Fetch from Salesforce', async function () {
+            var recs = await runSoql(kind === 'chassis' ? qChassis(id) : qNode(id)), map = {};
+            recs.forEach(function (r) { if (r && r.Name && r.Id) map[r.Name] = r.Id; });
+            setMap(kind, map);
+            if (afterImport) return;   /* the import's own message is already shown; the lookup line below updates by itself */
+            toast(Object.keys(map).length ? 'Loaded ' + Object.keys(map).length + ' ' + kind + ' Id(s)' : 'No ' + label + ' records for this asset yet. Import the ' + (kind === 'chassis' ? '1_Chassis' : '2_Node') + ' file first.');
+        });
+    }
+    function applyPaste(kind) {
+        var map = parseLookup($(kind === 'chassis' ? 'rma_chassisPaste' : 'rma_nodePaste').value);
+        if (!Object.keys(map).length) return toast('No "Name, Id" pairs found in the pasted text.');
+        setMap(kind, map);
+        toast('Loaded ' + Object.keys(map).length + ' ' + kind + ' Id(s)');
+    }
+
+    /* ---------- page wiring ---------- */
+    function onAssetInput() {
+        var id = assetId();
+        if (state.assetInfo && state.assetInfo.id !== id) state.assetInfo = null;
+        if (assetValid()) {
+            if (state.mapsAsset && state.mapsAsset !== id) {
+                state.maps = { chassis: {}, node: {} }; state.mapsAsset = '';
+                updateLookupInfo('chassis'); updateLookupInfo('node');
+                SECTIONS.forEach(function (s) { if (s.parent) renderSection(s); });
+            } else if (!state.mapsAsset && (Object.keys(state.maps.chassis).length || Object.keys(state.maps.node).length)) {
+                state.mapsAsset = id;
+            }
+        }
+        updateAssetStatus(); refreshDerived();
+    }
+    function clearAll() {
+        ['rma_assetId', 'rma_clusterId', 'rma_chassisPaste', 'rma_nodePaste'].forEach(function (id) {
+            $(id).value = ''; if (window.EMT) window.EMT.lsSet(id, '');
+        });
+        $('rma_clusterList').innerHTML = '';
+        state.maps = { chassis: {}, node: {} }; state.mapsAsset = ''; state.assetInfo = null; state.importedSig = {};
+        SECTIONS.forEach(function (s) { state.rows[s.key] = []; renderSection(s); showResult(s, '', ''); });
+        updateLookupInfo('chassis'); updateLookupInfo('node');
+        setStatus($('rma_clusterStatus'), "Filled by Fetch from Salesforce (the oldest cluster of the asset's account), or paste one.", '');
+        if (window.clearLastFetched) window.clearLastFetched('rma_lastFetchedStamp');
+        updateAssetStatus(); refreshDerived();
+    }
+    var HELP = '<ol class="list-decimal ml-4 space-y-2">' +
+        '<li><b>Parent Asset:</b> paste the Asset Id (15 or 18 characters, starts with 02i). <code>asset__c</code> fills on every component from it.</li>' +
+        '<li><b>Fetch from Salesforce:</b> confirms the Asset exists and loads the account\'s clusters (the oldest is used for <code>cluster__c</code>). Needs the bridge (green status, top right).' +
+        ' <b>Copy SOQL</b> copies the cluster query so you can run it yourself and paste the Cluster Id.</li>' +
+        '<li><b>Components:</b> click <b>Add row</b> in each section you need (up to 20). Serials are generated as <code>PREFIX + date + -001</code>; edit them freely. <code>Name</code> always equals <code>serial_number__c</code>. The date field only affects new serials.</li>' +
+        '<li><b>Data Import:</b> inserts the section\'s rows into Salesforce, in the org selected top right. It asks you to confirm first, naming the org and the number of records. Rows go in together: if Salesforce rejects one, <b>none</b> are inserted and the reason is shown. <b>Copy</b> puts the same table on the clipboard tab-separated.</li>' +
+        '<li><b>Import order matters:</b> (1) Chassis, (2) Node, (3) Drive, NIC, Memory (Power Supply has no dependency). Node needs the Chassis records and Drive / NIC / Memory need the Node records.</li>' +
+        '<li><b>Chassis Ids and Node Ids:</b> two separate sections at the bottom. After you import Chassis or Node, the new record Ids load automatically, so <code>chassis__c</code> / <code>node__c</code> in the next section fill themselves. Use the buttons there only for records that were imported some other way: <b>Fetch from Salesforce</b>, or <b>Copy SOQL</b>, run it and paste Name and Id, then <b>Use pasted results</b>.</li>' +
+        '<li><b>Several chassis or nodes?</b> Type the parent serial in the blue-labelled column (it is only a helper and is never sent). With exactly one, it is picked automatically.</li>' +
+        '<li><b>Validation:</b> Data Import is blocked while a section\'s notice is red: invalid Asset Id, blank or duplicated serial, a Drive type other than HDD or SSD, or an unresolved <code>NOT FOUND</code> link.</li>' +
+        '<li><b>Careful:</b> Data Import does not check for records that already exist, so importing the same rows twice creates duplicates. The page refuses to repeat an import of an unchanged table. A reload starts clean.</li>' +
+        '</ol>';
+
+    function init() {
+        var host = $('rma_sections');
+        if (!host) return;
+
+        SECTIONS.forEach(function (sec) {
+            var card = mk('div', 'section-card');
+            var head = mk('div', 'flex flex-wrap justify-between items-center gap-2 mb-2');
+            var left = mk('div', 'flex items-baseline gap-3');
+            left.appendChild(mk('h2', 'text-lg font-semibold text-gray-700', sec.title));
+            var count = mk('span', 'text-xs text-gray-500', '0 / ' + MAX_ROWS + ' rows'); count.id = 'rma_count_' + sec.key;
+            left.appendChild(count); head.appendChild(left);
+
+            var right = mk('div', 'flex flex-wrap gap-2');
+            var bAdd = mk('button', BTN, 'Add row'); bAdd.onclick = function () { addRow(sec); };
+            var bClr = mk('button', BTN, 'Clear rows'); bClr.onclick = function () { state.rows[sec.key] = []; renderSection(sec); refreshDerived(); };
+            var bCopy = mk('button', 'action-button bg-green-600', 'Copy');
+            bCopy.onclick = function () { if (exportable(sec)) copyText(tableOf(sec, '\t'), sec.title + ' copied!'); };
+            var bImp = mk('button', 'text-xs bg-indigo-600 text-white font-semibold py-1 px-3 rounded-md hover:bg-indigo-700 transition-colors', 'Data Import');
+            bImp.id = 'rma_import_' + sec.key; bImp.title = 'Insert these rows into Salesforce (asks to confirm first)';
+            bImp.onclick = function () { dataImport(sec); };
+            [bAdd, bClr, bCopy, bImp].forEach(function (b) { right.appendChild(b); });
+            head.appendChild(right); card.appendChild(head);
+
+            var notice = mk('div', 'text-xs mb-2'); notice.id = 'rma_notice_' + sec.key; card.appendChild(notice);
+            var result = mk('div', 'text-xs mb-2'); result.id = 'rma_result_' + sec.key; card.appendChild(result);
+
+            var wrap = mk('div', 'overflow-x-auto'), table = mk('table', 'min-w-full'), thead = mk('thead'), htr = mk('tr');
+            var th = function (text, title, cls) { var t = mk('th', 'px-4 py-2 ' + (cls || ''), text); if (title) t.title = title; htr.appendChild(t); };
+            th('');
+            th('Name = serial_number__c', 'Name and serial_number__c always hold the same value');
+            th('asset__c', 'Filled from the parent Asset Id');
+            if (sec.type) th('type__c', 'HDD or SSD');
+            if (sec.parent) {
+                th(sec.parent.label + ' (helper)', 'Only needed when several ' + sec.parent.kind + 's exist. Not exported.', 'text-blue-700');
+                htr.lastChild.style.display = 'none';   /* hidden with its cells below; see the helper cell in renderSection */
+                th(sec.parent.fk, 'Resolved from the loaded ' + sec.parent.kind + ' Ids (Lookup Ids section)');
+            }
+            if (sec.cluster) th('cluster__c', 'From the Cluster Id above');
+            thead.appendChild(htr); table.appendChild(thead);
+            var tbody = mk('tbody'); tbody.id = 'rma_tbody_' + sec.key; table.appendChild(tbody);
+            wrap.appendChild(table); card.appendChild(wrap);
+            host.appendChild(card);
+            /* The Chassis Ids card sits right under "1. Chassis" (its Ids are what Node needs next). It is moved, not copied,
+               so its buttons and ids are unchanged; if this ever failed it would simply stay at the bottom. */
+            if (sec.key === 'chassis' && $('rma_lookupChassisCard')) host.appendChild($('rma_lookupChassisCard'));
+            /* Same for the Node Ids card, right under "2. Node" (Drive, NIC and Memory read these Ids). */
+            if (sec.key === 'node' && $('rma_lookupNodeCard')) host.appendChild($('rma_lookupNodeCard'));
+        });
+
+        /* Nothing on this page is kept across a reload: a reload starts clean. Earlier versions saved the Asset Id and
+           Cluster Id with EMT.watchInput, so drop anything already saved and blank the fields the browser may restore. */
+        if (window.EMT) { window.EMT.lsSet('rma_assetId', ''); window.EMT.lsSet('rma_clusterId', ''); }
+        ['rma_assetId', 'rma_clusterId', 'rma_chassisPaste', 'rma_nodePaste'].forEach(function (id) { $(id).value = ''; });
+        $('rma_serialDate').value = '';
+        if (!$('rma_serialDate').value) {
+            var d = new Date();
+            $('rma_serialDate').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
+
+        $('rma_assetId').addEventListener('input', onAssetInput);
+        $('rma_clusterId').addEventListener('input', function () { refreshDerived(); });
+        $('rma_sfFetchBtn').onclick = fetchAsset;
+        $('rma_soqlCopyBtn').onclick = function () { if (needAsset()) copyText(qCluster(assetId()), 'SOQL copied!'); };
+        $('rma_clearBtn').onclick = clearAll;
+        $('rma_helpBtn').onclick = function () {
+            $('helpModalTitle').textContent = 'RMA Components - How to Use';
+            $('helpModalBody').innerHTML = HELP;
+            $('helpModal').classList.remove('hidden');
+        };
+        $('rma_fetchChassisBtn').onclick = function () { fetchLookup('chassis'); };
+        $('rma_fetchNodeBtn').onclick = function () { fetchLookup('node'); };
+        $('rma_copyChassisSoqlBtn').onclick = function () { if (needAsset()) copyText(qChassis(assetId()), 'SOQL copied!'); };
+        $('rma_copyNodeSoqlBtn').onclick = function () { if (needAsset()) copyText(qNode(assetId()), 'SOQL copied!'); };
+        $('rma_applyChassisBtn').onclick = function () { applyPaste('chassis'); };
+        $('rma_applyNodeBtn').onclick = function () { applyPaste('node'); };
+
+        SECTIONS.forEach(renderSection);
+        updateLookupInfo('chassis'); updateLookupInfo('node');
+        updateAssetStatus(); refreshDerived();
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        try { init(); } catch (e) { console.error('RMA Components init failed:', e); }
+    });
+})();
+</script>
+
+<!-- ============================================= -->
 <!-- MSP PAY GO FULFILLMENT (embedded, isolated)   -->
 <!-- Full MSPPayGo.html rendered in a sandboxed    -->
 <!-- iframe via srcdoc. No shared globals/CSS with -->
@@ -2432,6 +3215,7 @@ How to Use This EDI Generator
       color: var(--text-secondary);
       font-style: italic;
       align-self: center;
+      display: none !important;   /* the "Fetched hh:mm" time is hidden on MSP Pay Go; !important because the script sets display:inline after a fetch */
     }
 
     /* ── History ── */
@@ -2690,11 +3474,16 @@ How to Use This EDI Generator
     .btn-outline { background: rgba(255,255,255,0.07); color: #d4e8f4; border: 1px solid rgba(255,255,255,0.12); }
     .btn-outline:hover { background: rgba(255,255,255,0.13); border-color: rgba(255,255,255,0.22); }
     .btn-danger-outline:hover { background: rgba(255,118,117,0.12); }
-    .btn-copy-soql { background: rgba(255,255,255,0.10); color: #d4e8f4; }
-    .btn-copy-soql:hover { background: rgba(255,255,255,0.18); }
+    .btn-copy-soql { background: linear-gradient(135deg, #0c55a0, #0984e3); color: #fff; }
+    .btn-copy-soql:hover { background: linear-gradient(135deg, #1065b4, #1a95f5); }
     .badge-orange, .info-strip.orange { background: rgba(253,203,110,0.14); color: #fdcb6e; }
     .badge-red { background: rgba(255,118,117,0.14); color: #ff7675; }
-    .logic-box { border-color: rgba(253,203,110,0.4); }
+    /* fill the full width like the other tabs; the standalone page capped this at 1400px, which left empty bands on wide screens */
+    .page-wrapper { max-width: none; }
+    /* the calculation box and the Salesforce reference strip keep light-theme dark text colours otherwise, which vanish on the dark page */
+    .logic-box { background: rgba(253,203,110,0.10); border-color: rgba(253,203,110,0.4); color: #fde7b0; }
+    .logic-box strong { color: #ffd479; }
+    .info-strip.green { background: rgba(0,184,148,0.14); color: #55efc4; }
     .del-row-btn:hover { background: rgba(255,118,117,0.12); }
   </style>
 </head>
@@ -4071,12 +4860,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 jsonResponse: document.getElementById('jsonResponsePage'),
                 leadTime: document.getElementById('leadTimePage'),
                 shipmentDetails: document.getElementById('shipmentDetailsPage'),
+                orderUpdate: document.getElementById('orderUpdatePage'),
                 pocDates: document.getElementById('pocDatesPage'),
                 ediGenerator: document.getElementById('ediGeneratorPage'),
                 ediDistributors: document.getElementById('ediDistributorsPage'),
                 entitlementLinksSR: document.getElementById('entitlementLinksSRPage'),
                 poPDF: document.getElementById('poPdfPage'),
                 mspPayGo: document.getElementById('mspPayGoPage'),
+                rmaComponents: document.getElementById('rmaComponentsPage'),
             },
         },
         /* ----- Shared Utility Functions ----- */
@@ -4149,6 +4940,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!page) return;
             const titles = {
                 leadTime: 'Lead Time Shipment',
+                orderUpdate: 'PO & Shipping Update',
                 pocDates: 'POC Dates',
                 shipmentDetails: 'Shipment Details (ASPEN)',
                 ediGenerator: 'EDI Vendors',
@@ -4156,7 +4948,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 jsonResponse: 'JSON Response Unpacker',
                 poPDF: 'PO PDF (Glynt)',
                 entitlementLinksSR: 'Entitlement Links SR',
-                mspPayGo: 'MSP Pay Go Fulfillment'
+                mspPayGo: 'MSP Pay Go Fulfillment',
+                rmaComponents: 'RMA Components'
             };
             App.elements.mainTitle.textContent = titles[page] || 'EDI Order Ops Tool';
             Object.keys(App.elements.pages).forEach(k => {
@@ -4694,8 +5487,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         textArea.readOnly = !editing;
                         editBtn.textContent = editing ? 'Lock Edit' : 'Edit JSON';
                         editBtn.className = editing
-                            ? 'text-xs bg-green-700 text-white px-3 py-1.5 rounded hover:bg-green-600'
-                            : 'text-xs bg-amber-600 text-white px-3 py-1.5 rounded hover:bg-amber-500';
+                            ? 'action-button bg-green-700 text-xs py-1.5 px-3'
+                            : 'action-button bg-amber-600 text-xs py-1.5 px-3';
                     };
                     if (editBtn) editBtn.onclick = () => {
                         const isReadOnly = textArea.readOnly;
@@ -4938,6 +5731,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     shipmentTableBody: document.getElementById('shipmentDetailsTable')?.querySelector('tbody'),
                     addShipmentBtn: document.getElementById('addShipmentBtn'),
                     copyShipmentBtn: document.getElementById('copyShipmentBtn'),
+                    dataImportBtn: document.getElementById('shipment_dataImportBtn'),
+                    importResult: document.getElementById('shipment_importResult'),
+                    orderInfo: document.getElementById('shipment_orderInfo'),
                     finalOutputContainer: document.getElementById('shipment_finalOutputContainer'),
                     finalOutput: document.getElementById('shipment_finalOutput'),
                     sfFetchBtn: document.getElementById('shipment_sfFetchBtn'),
@@ -4947,12 +5743,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     if(this.elements.addShipmentBtn) this.elements.addShipmentBtn.onclick = () => this.addShipmentRow();
                     if(this.elements.soqlCopyBtn) this.elements.soqlCopyBtn.onclick = () => this.copySoqlQuery();
                     if(this.elements.copyShipmentBtn) this.elements.copyShipmentBtn.onclick = () => this.copyShipmentData();
+                    if(this.elements.dataImportBtn) this.elements.dataImportBtn.onclick = () => this.dataImport();
                     const shipHelpBtn = document.getElementById('shipment_helpBtn');
                     if(shipHelpBtn) shipHelpBtn.onclick = () => App.showPageHelp('shipmentDetails');
                     if(this.elements.shipmentTableBody) this.elements.shipmentTableBody.addEventListener('input', (e) => this.handleShipmentTableEvents(e));
                     if (this.elements.sfFetchBtn) this.elements.sfFetchBtn.onclick = () => this.fetchFromSalesforce();
                     window.EMT.watchInput(this.elements.quoteNumber);
                     window.EMT.watchInput(this.elements.csvData);
+                    /* auto-fetch Order Number / Order Id once the user stops typing the Quote Number (or leaves the field) */
+                    if (this.elements.quoteNumber) {
+                        let orderInfoTimer;
+                        this.elements.quoteNumber.addEventListener('input', () => { clearTimeout(orderInfoTimer); orderInfoTimer = setTimeout(() => this.fetchOrderInfo(), 800); });
+                        this.elements.quoteNumber.addEventListener('change', () => { clearTimeout(orderInfoTimer); this.fetchOrderInfo(); });
+                        if (this.elements.quoteNumber.value.trim()) setTimeout(() => this.fetchOrderInfo(), 500);   /* quote restored after a reload */
+                    }
                     if (this.elements.csvData.value.trim()) {
                         const orig = App.utils.showMessageBox;
                         App.utils.showMessageBox = () => {};
@@ -4968,7 +5772,47 @@ document.addEventListener('DOMContentLoaded', () => {
                         this.elements.finalOutputContainer.classList.add('hidden');
                         this.elements.finalOutput.value = '';
                         window.clearLastFetched('shipment_lastFetchedStamp');
+                        this._orderInfoSeq = (this._orderInfoSeq || 0) + 1;
+                        this._singleOrder = null;
+                        this._renderOrderInfo();
                     };
+                },
+                _renderOrderInfo(orders, message, tone) {
+                    const el = this.elements.orderInfo;
+                    if (!el) return;
+                    const esc = s => App.utils.escapeHtml(String(s));
+                    if (orders && orders.length) {
+                        el.className = 'text-xs min-h-[2.5rem] flex flex-col justify-center gap-1';
+                        el.innerHTML = `<div class="grid grid-cols-2 gap-x-4 text-gray-500 font-semibold uppercase tracking-wide"><span>Order Number</span><span>Order Id</span></div>` +
+                            orders.map(o => `<div class="grid grid-cols-2 gap-x-4 text-gray-700"><span class="cursor-pointer hover:underline" title="Click to copy" data-copy="${esc(o.orderNumber)}">${esc(o.orderNumber)}</span><span class="cursor-pointer hover:underline" title="Click to copy" data-copy="${esc(o.orderId)}">${esc(o.orderId)}</span></div>`).join('');
+                        el.querySelectorAll('[data-copy]').forEach(s => { s.onclick = () => App.utils.copyWithFallback(s.dataset.copy, 'Copied!'); });
+                    } else {
+                        el.className = 'text-xs min-h-[2.5rem] flex items-center ' + (tone === 'bad' ? 'text-red-600' : 'text-gray-500');
+                        el.textContent = message || 'Order Number and Order Id appear here after you enter the Quote Number.';
+                    }
+                },
+                async fetchOrderInfo() {
+                    const quote = (this.elements.quoteNumber?.value || '').trim();
+                    const seq = this._orderInfoSeq = (this._orderInfoSeq || 0) + 1;
+                    if (!quote) { this._setSingleOrder(null); return this._renderOrderInfo(); }
+                    const org = document.getElementById('sf_orgSelect')?.value || 'rbkqa';
+                    this._renderOrderInfo(null, 'Fetching Order Number and Order Id…');
+                    try {
+                        const r = await fetch(`${window.SF_BRIDGE_URL}/api/shipment-order-info?${new URLSearchParams({ quote, org })}`);
+                        const d = await r.json();
+                        if (seq !== this._orderInfoSeq) return;   /* quote changed while this was in flight */
+                        if (!d.success) throw new Error(d.error || 'Unknown error');
+                        if (!d.orders?.length) { this._setSingleOrder(null); return this._renderOrderInfo(null, 'No order found for this quote.'); }
+                        this._renderOrderInfo(d.orders);
+                        /* exactly one order: auto-fill Sales Order # / Order ID. Several orders: leave them for the user to choose. */
+                        this._setSingleOrder(d.orders.length === 1 ? d.orders[0] : null);
+                    } catch (err) {
+                        if (seq !== this._orderInfoSeq) return;
+                        this._setSingleOrder(null);
+                        let msg = window.sfErrMsg(err.message) || 'Fetch failed';
+                        if (err.message === 'Not found') msg = 'The bridge is running an old version. Restart it: node sf-bridge-server.js';
+                        this._renderOrderInfo(null, 'Could not fetch order: ' + msg, 'bad');
+                    }
                 },
                 parseAndPopulate() {
                     const { headers, dataRows } = App.utils.parseCSV(this.elements.csvData.value);
@@ -4995,16 +5839,47 @@ document.addEventListener('DOMContentLoaded', () => {
                 _createShipmentRowHTML(data = {}) {
                     const now = new Date();
                     const today = `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()}`;
-                    const { salesOrderNumber = '', order = '', hwSerialNumber = '', quote = '', contractManufacturer = '', quoteNumber = '', productName = '', quantity = '', sparesStartIndex = 0, shippedDate = today, status = 'New', type = 'ASPEN' } = data;
+                    const { hwSerialNumber = '', quote = '', contractManufacturer = '', quoteNumber = '', productName = '', quantity = '', sparesStartIndex = 0, shippedDate = today, status = 'New', type = 'ASPEN' } = data;
+                    /* if the quote has a single order, it pre-fills Sales Order # / Order ID unless the caller supplied them */
+                    const single = this._singleOrder;
+                    const useSingle = !!single && data.salesOrderNumber === undefined && data.order === undefined;
+                    const salesOrderNumber = useSingle ? single.orderNumber : (data.salesOrderNumber || '');
+                    const order = useSingle ? single.orderId : (data.order || '');
                     const sparesExcluded = ['RC-SFP-TSR-01','RCA-SFP-TSR-01','RCA-SFP28-TSR-01','RC-F3M-CBL-01','RCA-F3M-CBL-01','RC-SFP28-TSR-01'];
                     const isRCA = productName && productName.startsWith('RCA') && !sparesExcluded.includes(productName);
+                    const autoIdx = (useSingle && !isRCA) ? [0, 1, 10] : [];   /* Sales Order #, Order ID, Tracking # were auto-filled */
                     const finalSalesOrder = isRCA ? 'SPARES' : salesOrderNumber;
                     const finalOrder = isRCA ? '' : order;
                     const tracking = finalSalesOrder ? `Track# ${finalSalesOrder}` : '';
                     const qty = parseInt(quantity, 10);
                     const finalHw = (isRCA && qty > 0) ? Array.from({length: qty}, (_, i) => `${productName}_SPARES_${sparesStartIndex + i + 1}`).join(',') : (productName && !productName.startsWith('RHA') && qty > 0) ? Array(qty).fill('Undefined').join(',') : hwSerialNumber;
                     const values = [finalSalesOrder, finalOrder, finalHw, quote, contractManufacturer, quoteNumber, productName, quantity, shippedDate, status, tracking, type];
-                    return `<tr><td class="text-center"><button class="text-red-500 font-bold" onclick="this.closest('tr').remove()">X</button></td>${values.map(val => `<td><input type="text" value="${val}" /></td>`).join('')}</tr>`;
+                    return `<tr><td class="text-center"><button class="text-red-500 font-bold" onclick="this.closest('tr').remove()">X</button></td>${values.map((val, i) => `<td><input type="text" value="${val}"${autoIdx.includes(i) && val ? ' data-auto="1"' : ''} /></td>`).join('')}</tr>`;
+                },
+                /* single-order quote: fill (or refresh) Sales Order # / Order ID / Tracking # on existing rows.
+                   Only cells that are empty or were auto-filled are touched, so anything the user typed is kept. SPARES rows are skipped. */
+                _applySingleOrder() {
+                    const o = this._singleOrder;
+                    const body = this.elements.shipmentTableBody;
+                    if (!body) return;
+                    const sparesExcluded = ['RC-SFP-TSR-01','RCA-SFP-TSR-01','RCA-SFP28-TSR-01','RC-F3M-CBL-01','RCA-F3M-CBL-01','RC-SFP28-TSR-01'];
+                    const set = (inp, val) => {
+                        if (!inp) return;
+                        if (val) {
+                            if (inp.value.trim() === '' || inp.dataset.auto === '1') { inp.value = val; inp.dataset.auto = '1'; inp.classList.remove('input-error'); }
+                        } else if (inp.dataset.auto === '1') { inp.value = ''; delete inp.dataset.auto; }
+                    };
+                    body.querySelectorAll('tr').forEach(row => {
+                        const product = row.cells[7]?.querySelector('input')?.value || '';
+                        if (product.startsWith('RCA') && !sparesExcluded.includes(product)) return;
+                        set(row.cells[1]?.querySelector('input'), o?.orderNumber);
+                        set(row.cells[2]?.querySelector('input'), o?.orderId);
+                        set(row.cells[11]?.querySelector('input'), o?.orderNumber ? `Track# ${o.orderNumber}` : '');
+                    });
+                },
+                _setSingleOrder(order) {
+                    this._singleOrder = order || null;
+                    this._applySingleOrder();
                 },
                 addShipmentRow(data = {}) {
                     const firstRow = this.elements.shipmentTableBody.querySelector('tr');
@@ -5023,12 +5898,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     const target = e.target;
                     if (target.tagName !== 'INPUT' || !target.closest('td')) return;
                     target.classList.remove('input-error');
+                    delete target.dataset.auto;   /* user edited this cell: it is no longer auto-filled */
                     const targetRow = target.closest('tr');
                     const allRows = Array.from(this.elements.shipmentTableBody.querySelectorAll('tr'));
                     const cellIdx = Array.from(targetRow.cells).indexOf(target.closest('td'));
                     if (cellIdx === 1) {
                         const tracking = targetRow.cells[11]?.querySelector('input');
-                        if (tracking) tracking.value = target.value ? `Track# ${target.value}` : '';
+                        if (tracking) { tracking.value = target.value ? `Track# ${target.value}` : ''; delete tracking.dataset.auto; }
                     }
                     if (allRows.indexOf(targetRow) === 0 && (cellIdx === 1 || cellIdx === 2)) {
                         allRows.slice(1).forEach(row => {
@@ -5036,10 +5912,12 @@ document.addEventListener('DOMContentLoaded', () => {
                             const sparesExcluded = ['RC-SFP-TSR-01','RCA-SFP-TSR-01','RCA-SFP28-TSR-01','RC-F3M-CBL-01','RCA-F3M-CBL-01','RC-SFP28-TSR-01'];
                             const isRowRCA = rowProductName.startsWith('RCA') && !sparesExcluded.includes(rowProductName);
                             if (isRowRCA) return;
-                            row.cells[cellIdx].querySelector('input').value = target.value;
+                            const propagated = row.cells[cellIdx].querySelector('input');
+                            propagated.value = target.value;
+                            delete propagated.dataset.auto;
                             if (cellIdx === 1) {
                                 const tracking = row.cells[11]?.querySelector('input');
-                                if (tracking) tracking.value = target.value ? `Track# ${target.value}` : '';
+                                if (tracking) { tracking.value = target.value ? `Track# ${target.value}` : ''; delete tracking.dataset.auto; }
                             }
                         });
                     }
@@ -5055,6 +5933,79 @@ document.addEventListener('DOMContentLoaded', () => {
                     this.elements.finalOutput.value = fullOutput;
                     this.elements.finalOutputContainer.classList.remove('hidden');
                     App.utils.copyWithFallback(fullOutput, 'Data Exported!');
+                },
+                _showImportResult(text, tone) {
+                    const el = this.elements.importResult;
+                    if (!el) return;
+                    el.textContent = text;
+                    el.className = 'text-xs mb-2 ' + (tone === 'ok' ? 'text-emerald-600 font-semibold' : tone === 'bad' ? 'text-red-600' : 'text-gray-500');
+                },
+                _confirmImport(org, count) {
+                    return new Promise(resolve => {
+                        const uat = /uat/i.test(org);
+                        const ov = document.createElement('div');
+                        ov.className = 'fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50';
+                        ov.innerHTML = `<div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-2">Import into Salesforce?</h3>
+                            <p class="text-sm text-gray-700 mb-1">This creates <b>${count} new Shipment Detail record(s)</b> in <b class="${uat ? 'text-red-600' : ''}">${App.utils.escapeHtml(org)}${uat ? ' (UAT)' : ''}</b>.</p>
+                            <p class="text-xs text-gray-500 mb-4">All rows are inserted together: if one is rejected, none are. Existing records are not checked, so importing twice creates duplicates.</p>
+                            <div class="flex justify-end gap-2">
+                                <button type="button" data-act="no" class="text-xs bg-slate-200 text-slate-700 font-semibold py-1 px-3 rounded-md hover:bg-slate-300">Cancel</button>
+                                <button type="button" data-act="yes" class="text-xs bg-emerald-600 text-white font-semibold py-1 px-3 rounded-md hover:bg-emerald-700">Import ${count} record(s)</button>
+                            </div></div>`;
+                        const done = v => { document.removeEventListener('keydown', onKey); ov.remove(); resolve(v); };
+                        const onKey = e => { if (e.key === 'Escape') done(false); };
+                        ov.querySelector('[data-act="no"]').onclick = () => done(false);
+                        ov.querySelector('[data-act="yes"]').onclick = () => done(true);
+                        ov.onclick = e => { if (e.target === ov) done(false); };
+                        document.addEventListener('keydown', onKey);
+                        document.body.appendChild(ov);
+                        ov.querySelector('[data-act="no"]').focus();
+                    });
+                },
+                async dataImport() {
+                    if (this._importing) return;
+                    const rows = Array.from(this.elements.shipmentTableBody.querySelectorAll('tr'));
+                    if (!rows.length) return App.utils.showMessageBox('No shipment rows to import.');
+                    /* same mandatory-field check as Copy: Sales Order #, Order ID and Asset Name (Asset Name not needed for SPARES) */
+                    let isInvalid = false;
+                    rows.forEach(row => { const salesOrder = row.cells[1]?.querySelector('input')?.value.trim(); [1, 2, 3].forEach(i => { if (i === 2 && salesOrder === 'SPARES') return; const input = row.cells[i]?.querySelector('input'); if (input && !input.value.trim()) { input.classList.add('input-error'); isInvalid = true; } }); });
+                    if (isInvalid) return App.utils.showMessageBox('Please fill mandatory fields.');
+                    const fields = ['SalesOrderNumber__c', 'Order__c', 'HW_SerialNumber__c', 'Quote__c', 'ContractManufacturer__c', 'QuoteNumber__c', 'ProductName__c', 'Quantity__c', 'ShippedDate__c', 'Status__c', 'TrackingNumber__c', 'Type__c'];
+                    const payload = rows.map(row => {
+                        const o = {};
+                        Array.from(row.querySelectorAll('td input')).forEach((input, i) => { const v = input.value.trim(); if (v !== '' && fields[i]) o[fields[i]] = v; });
+                        return o;
+                    });
+                    const org = document.getElementById('sf_orgSelect')?.value || 'rbkqa';
+                    const sig = JSON.stringify([org, payload]);
+                    if (this._importedSig === sig) return App.utils.showMessageBox('These rows were already imported. Change or add rows first.');
+                    if (!(await this._confirmImport(org, payload.length))) return;
+                    const btn = this.elements.dataImportBtn;
+                    this._importing = true; btn.disabled = true; btn.textContent = 'Importing…';
+                    this._showImportResult(`Importing ${payload.length} record(s) into ${org}…`, '');
+                    try {
+                        const r = await fetch(`${window.SF_BRIDGE_URL}/api/shipment-insert`, {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ org, rows: payload })
+                        });
+                        const d = await r.json();
+                        if (d.error) throw new Error(d.error);
+                        if (!d.success) {
+                            this._showImportResult('Nothing was imported. ' + (d.errors || []).join(' | '), 'bad');
+                            return App.utils.showMessageBox('Import rejected by Salesforce. Nothing was inserted.');
+                        }
+                        this._importedSig = sig;
+                        this._showImportResult(`Imported ${d.inserted} record(s) into ${org}. Ids: ${d.ids.join(', ')}`, 'ok');
+                        App.utils.showMessageBox(`${d.inserted} Shipment Detail record(s) imported`);
+                    } catch (err) {
+                        let msg = window.sfErrMsg(err.message) || 'Import failed';
+                        if (err.message === 'Not found') msg = 'The bridge is running an old version without Data Import. Restart it: node sf-bridge-server.js';
+                        this._showImportResult(`Import failed: ${msg} (check Salesforce before retrying, in case it partly went through)`, 'bad');
+                        App.utils.showMessageBox('Import failed');
+                    } finally {
+                        this._importing = false; btn.disabled = false; btn.textContent = 'Data Import';
+                    }
                 },
                 copySoqlQuery() {
                     const q = this.elements.quoteNumber.value;
@@ -6739,7 +7690,7 @@ document.addEventListener('DOMContentLoaded', () => {
     /** Resets form fields and sets default dates/values for a fresh start */
     let _poDateChangeHandler = null;
     const setupInitialState = () => {
-        querySelAll('input:not([readonly]), textarea, select').forEach(el => !el.closest('#addressTable') && !el.closest('#poPdfPage') && !el.closest('#disti_poPdfShipTo') && !el.closest('#disti_poPdfDistiName') && !el.closest('#ediGeneratorPage') && (el.value = ''));
+        querySelAll('input:not([readonly]), textarea, select').forEach(el => !el.closest('#addressTable') && !el.closest('#rmaComponentsPage') && !el.closest('#orderUpdatePage') && !el.closest('#poPdfPage') && !el.closest('#disti_poPdfShipTo') && !el.closest('#disti_poPdfDistiName') && !el.closest('#ediGeneratorPage') && (el.value = ''));
         getEl('ediOutput').value = ''; getEl('lineNumbers').value = '1'; getEl('lineItemTablesContainer').innerHTML = '';
         const poDateInput = getEl('poDate'), deliveryDateInput = getEl('deliveryDate');
         const updateEst = () => { if (poDateInput.value) deliveryDateInput.value = new Date(new Date(poDateInput.value).getTime() + (16 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10); };
@@ -6767,6 +7718,26 @@ document.addEventListener('DOMContentLoaded', () => {
             else fn = `01_079756758USTST_850_${v==='ingram'?`70-${po}-D`:v==='carahsoft'||v==='arrow'?`103303${po}`:po}_${formatDate(now.toISOString())}_${formatTime(now)}.edi`;
             const blob = new Blob([out.value.replace(/\n/g, '\r\n')], { type: 'text/plain' });
             const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = fn; l.click();
+        },
+        /* EDI Analyzer: hand the generated EDI to the EDI 850 Analyzer page (a Streamlit page) and open it in a new tab.
+           The text goes through localStorage (this iframe and the analyzer tab are the same origin), not the URL: EDI can
+           be tens of KB and a URL ends up in history and logs. The analyzer reads it once and deletes it. */
+        'disti_ediAnalyzerBtn': () => {
+            const out = getEl('ediOutput'); if (!out.value.trim()) return showMessageBox('Generate an EDI file first.');
+            try { localStorage.setItem('ov_edi_analyzer_handoff', JSON.stringify({ text: out.value, at: Date.now(), po: getEl('disti_poNumber').value || '' })); }
+            catch (e) { return showMessageBox('Could not hand the EDI over (browser storage is blocked). Use Download EDI File and upload it in the EDI 850 Analyzer.'); }
+            let host = null;
+            try { host = window.parent; host.document; } catch (e) { host = null; }   // the iframe may not reach the page above it
+            const base = host ? host.location.href : window.location.href;
+            let url;
+            try { url = new URL('EDI_Analyzer', base.replace(/[?#].*$/, '').replace(/[^/]*$/, '')).href; } catch (e) { return showMessageBox('Could not work out the EDI Analyzer address.'); }
+            // One window for the analyzer, like the Home cards: clicking again goes to the tab it already has.
+            const opened = (host || window).open(url, 'ovPage_' + new URL(url).pathname.replace(/[^A-Za-z0-9_]/g, '_'));
+            if (!opened) {
+                // A popup blocker refused: go there in this tab so the click never does nothing (an anchor in the top document, as Home does).
+                try { const d = host ? host.document : document, go = d.createElement('a'); go.href = url; go.target = '_self'; go.rel = 'noopener'; go.style.display = 'none'; d.body.appendChild(go); go.click(); go.remove(); }
+                catch (e) { showMessageBox('Your browser blocked the new tab. Open the EDI 850 Analyzer from Home.'); }
+            } else { try { opened.focus(); } catch (e) { /* the browser decides */ } }
         },
         'mergeEdiBtn': handleMergeEdiFiles,
         'soqlCopyBtn': () => {
@@ -7748,6 +8719,672 @@ document.addEventListener('DOMContentLoaded', () => {
         return d ? new Date(d).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : 'N/A';
     }
 });
+</script>
+
+<!-- ============================================= -->
+<!-- PO & SHIPPING UPDATE MODULE (Order records)    -->
+<!-- ============================================= -->
+<script>
+(function () {
+    var COLS = ['Ship_To_Name__c', 'PoNumber', 'Payment_Terms__c', 'PoDate', 'End_User_PO__c', 'ShipToContactName__c', 'Ship_to_Email__c',
+        'Ship_To_Phone_Number__c', 'ShippingCountry', 'ShippingStreet', 'ShippingCity', 'ShippingState', 'ShippingPostalCode',
+        'Shipping_Method__c', 'Shipping_Carrier__c', 'Service_Level__c', 'Shipping_Account_Number__c', 'Sync_to_NetSuite__c'];
+    var ORDER_ID = /^801[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/;
+    var $ = function (id) { return document.getElementById(id); };
+    var ids = $('ou_orderIds');
+    if (!ids) return;
+    var importing = false, copying = false;
+
+    function toast(msg) {
+        var box = $('messageBox'); if (!box) return;
+        box.textContent = msg; box.classList.add('visible');
+        setTimeout(function () { box.classList.remove('visible'); }, 2500);
+    }
+    function esc(s) { var d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
+    function orgName() { return ($('sf_orgSelect') && $('sf_orgSelect').value) || 'rbkqa'; }
+
+    /* the Order Ids typed or pasted: split on newlines, commas, tabs and spaces; duplicates dropped */
+    function readIds() {
+        var raw = ids.value.split(/[\s,;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+        var seen = {}, good = [], bad = [];
+        raw.forEach(function (id) {
+            if (!ORDER_ID.test(id)) { bad.push(id); return; }
+            if (!seen[id]) { seen[id] = 1; good.push(id); }
+        });
+        return { good: good, bad: bad, dupes: raw.length - bad.length - good.length };
+    }
+    function shared() {
+        var o = {};
+        COLS.forEach(function (c) {
+            var el = $('ou_' + c); if (!el) return;
+            /* Sync to NetSuite: only sent when checked. Unchecked means skip the field (the Order keeps its current value), not "set it to false". */
+            if (el.type === 'checkbox') { if (el.checked) o[c] = true; return; }
+            var v = el.value.trim(); if (v !== '') o[c] = v;
+        });
+        return o;
+    }
+    /* ---- RH rule: an Order with at least one RH product gets the three shipping values below; an Order without one
+       gets those three fields cleared (set to null). An RH product is a name starting with RH but NOT RHA (RHA-… SKUs do not count). ---- */
+    var RH_FIELDS = ['Shipping_Carrier__c', 'Service_Level__c', 'Shipping_Account_Number__c'];
+    var MAX_ORDERS = 50;
+    var info = {};            /* org|first15 -> { found, orderNumber, products[] } from the last product lookup */
+    var infoSeq = 0, lookupError = '';
+
+    function infoKey(org, id) { return org + '|' + id.slice(0, 15); }
+    function isRhSku(name) { var n = String(name).trim().toUpperCase(); return n.indexOf('RH') === 0 && n.indexOf('RHA') !== 0; }
+    function hasRH(products) { return products.some(isRhSku); }
+    function friendlyErr(err) {
+        if (err.message === 'Not found') return 'The bridge is running an old version without this feature. Restart it: node sf-bridge-server.js';
+        return (window.sfErrMsg ? window.sfErrMsg(err.message) : err.message) || 'lookup failed';
+    }
+
+    /* asks the bridge for each Order's products; ids are matched on their first 15 characters, so 15 and 18 character Ids both work */
+    async function lookupProducts(idList, org) {
+        var resp = await fetch(window.SF_BRIDGE_URL + '/api/order-products?' + new URLSearchParams({ ids: idList.join(','), org: org }));
+        var d = await resp.json();
+        if (d.error) throw new Error(d.error);
+        if (!d.success) throw new Error('Unexpected response from the bridge');
+        var found = {};
+        d.orders.forEach(function (o) { found[o.orderId.slice(0, 15)] = o; });
+        idList.forEach(function (id) {
+            var o = found[id.slice(0, 15)];
+            info[infoKey(org, id)] = o ? { found: true, orderNumber: o.orderNumber, products: o.products } : { found: false, orderNumber: '', products: [] };
+        });
+    }
+
+    /* the Order rows to write: RH Orders get the shipping values, the others get those three fields cleared */
+    function buildRows(idList, org) {
+        var s = shared();
+        return idList.map(function (id) {
+            var o = { Id: id };
+            Object.keys(s).forEach(function (k) { if (RH_FIELDS.indexOf(k) === -1) o[k] = s[k]; });
+            if (hasRH(info[infoKey(org, id)].products)) {
+                RH_FIELDS.forEach(function (k) { if (s[k] !== undefined) o[k] = s[k]; });
+            } else {
+                o.nullFields = RH_FIELDS.slice();
+            }
+            return o;
+        });
+    }
+
+    function showResult(text, tone) {
+        var el = $('ou_result'); el.classList.remove('hidden'); el.textContent = text;
+        el.className = 'text-xs mt-2 ' + (tone === 'ok' ? 'text-emerald-600 font-semibold' : tone === 'bad' ? 'text-red-600' : 'text-gray-500');
+    }
+    function cellText(v) { return v === undefined ? '' : (v === true ? 'TRUE' : v === false ? 'FALSE' : v); }
+
+    function renderPreview() {
+        var r = readIds(), box = $('ou_previewContainer');
+        if (!r.good.length && !r.bad.length) {
+            box.innerHTML = ''; $('ou_result').classList.add('hidden');
+            var sum0 = $('ou_rhSummary');
+            if (sum0) { sum0.textContent = 'Paste Order Ids above to see which Orders get these values and which get them cleared.'; sum0.className = 'text-xs text-gray-500 mt-2'; }
+            return;
+        }
+        var s = shared(), org = orgName();
+        var counts = { rh: 0, norh: 0, missing: 0, pending: 0 };
+        /* the three RH-dependent columns come first, right after "RH product?", so the effect of the rule is visible without scrolling */
+        var OTHER_COLS = COLS.filter(function (c) { return RH_FIELDS.indexOf(c) === -1; });
+        var SHOWN = RH_FIELDS.concat(OTHER_COLS);
+        var head = '<th class="px-4 py-2">Id</th><th class="px-4 py-2">Order #</th><th class="px-4 py-2">RH product?</th>' +
+            SHOWN.map(function (c) { return '<th class="px-4 py-2">' + esc(c) + '</th>'; }).join('');
+        var body = r.good.map(function (id) {
+            var st = info[infoKey(org, id)], label, cleared = false;
+            if (!st) { label = lookupError ? 'unknown' : 'checking…'; counts.pending++; }
+            else if (!st.found) { label = 'not found'; counts.missing++; }
+            else if (hasRH(st.products)) { label = 'RH'; counts.rh++; }
+            else { label = st.products.length ? 'No RH' : 'No RH (no products)'; counts.norh++; cleared = true; }
+            var tip = st && st.found ? st.products.join(', ') : '';
+            var labelStyle = cleared ? 'color:#f87171;font-weight:700' : (label === 'RH' ? 'color:#34d399;font-weight:700' : '');
+            return '<tr><td><input type="text" value="' + esc(id) + '" style="min-width:11.5rem" readonly></td>' +
+                '<td><input type="text" value="' + esc(st && st.found ? st.orderNumber : '') + '" style="min-width:5.5rem" readonly></td>' +
+                '<td><input type="text" value="' + esc(label) + '" title="' + esc(tip) + '" style="min-width:8rem;' + labelStyle + '" readonly></td>' +
+                SHOWN.map(function (c) {
+                    var isCleared = cleared && RH_FIELDS.indexOf(c) !== -1;
+                    var v = isCleared ? '(cleared)' : cellText(s[c]);
+                    return '<td><input type="text" value="' + esc(v) + '"' + (isCleared ? ' style="color:#f87171;font-weight:700"' : '') + ' readonly></td>';
+                }).join('') + '</tr>';
+        }).join('');
+        var sum = $('ou_rhSummary');
+        if (sum) {
+            if (!r.good.length) { sum.textContent = 'Paste Order Ids above to see which Orders get these values and which get them cleared.'; sum.className = 'text-xs text-gray-500 mt-2'; }
+            else if (lookupError) { sum.textContent = 'Could not check the Orders\' products: ' + lookupError; sum.className = 'text-xs text-red-500 mt-2'; }
+            else if (counts.pending) { sum.textContent = 'Checking the Orders\' products…'; sum.className = 'text-xs text-gray-500 mt-2'; }
+            else { sum.textContent = 'Of the ' + r.good.length + ' Order(s) pasted: ' + counts.rh + ' have an RH product (these 3 values are set), ' + counts.norh + ' do not (these 3 fields are cleared)' + (counts.missing ? ', ' + counts.missing + ' not found' : '') + '.'; sum.className = 'text-xs mt-2 ' + (counts.norh ? 'text-amber-400' : 'text-emerald-500'); }
+        }
+        box.innerHTML = r.good.length ? '<div class="overflow-x-auto rounded-lg border border-gray-200"><table class="min-w-full"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' : '';
+        var notes = [r.good.length + ' Order(s)'];
+        if (counts.rh) notes.push(counts.rh + ' with an RH product (shipping values set)');
+        if (counts.norh) notes.push(counts.norh + ' without an RH product, RHA does not count (Carrier, Service Level, Account Number cleared)');
+        if (counts.missing) notes.push(counts.missing + ' not found in ' + org);
+        if (lookupError) notes.push('could not check products: ' + lookupError);
+        if (r.dupes) notes.push(r.dupes + ' duplicate(s) ignored');
+        if (r.good.length > MAX_ORDERS) notes.push('at most ' + MAX_ORDERS + ' Orders at a time');
+        if (r.bad.length) notes.push('not a valid Order Id (must start with 801, 15 or 18 characters): ' + r.bad.join(', '));
+        showResult(notes.join(' · '), (r.bad.length || counts.missing || lookupError || r.good.length > MAX_ORDERS) ? 'bad' : '');
+    }
+
+    /* looks up products for the pasted Ids (once per Id and org) and redraws the preview */
+    async function refreshInfo() {
+        var r = readIds(), seq = ++infoSeq, org = orgName();
+        var need = r.good.filter(function (id) { return !info[infoKey(org, id)]; });
+        if (!need.length || r.good.length > MAX_ORDERS) { lookupError = ''; renderPreview(); return; }
+        renderPreview();
+        try {
+            await lookupProducts(need, org);
+            if (seq !== infoSeq) return;
+            lookupError = '';
+        } catch (err) {
+            if (seq !== infoSeq) return;
+            lookupError = friendlyErr(err);
+        }
+        renderPreview();
+    }
+
+    /* Copy and Data Import: look the products up again right now, so the decision is never based on stale data.
+       Returns the rows, or null (after telling the user why) if it is not safe to continue. */
+    async function freshRows(idList) {
+        var org = orgName();
+        try { await lookupProducts(idList, org); lookupError = ''; }
+        catch (err) { lookupError = friendlyErr(err); renderPreview(); showResult('Could not check each Order\'s products, so nothing was done: ' + lookupError, 'bad'); toast('Could not check products'); return null; }
+        var missing = idList.filter(function (id) { return !info[infoKey(org, id)].found; });
+        if (missing.length) { renderPreview(); showResult('Not found in ' + org + ', so nothing was done: ' + missing.join(', '), 'bad'); toast('Some Orders were not found'); return null; }
+        renderPreview();
+        return buildRows(idList, org);
+    }
+
+    /* Copy is tab-separated, like the Shipment Details Copy, so it pastes into one cell per column in Google Sheets / Excel.
+       (Values with a tab or line break are flattened to spaces so a row can never split.) */
+    function tsvCell(v) { return String(v).replace(/[\t\r\n]+/g, ' '); }
+    async function buildCopyText(idList) {
+        var rows = await freshRows(idList);
+        if (!rows) return null;
+        /* a cleared field is an empty cell */
+        var lines = [['Id'].concat(COLS).join('\t')].concat(rows.map(function (row) {
+            return [row.Id].concat(COLS.map(function (c) { return tsvCell(cellText(row[c])); })).join('\t');
+        }));
+        return { text: lines.join('\n'), count: rows.length };
+    }
+
+    /* The clipboard write has to start inside the click itself: browsers refuse it after a network wait (Safari always does).
+       So the write is started right away with a promise that resolves to the text once the Salesforce check is done. */
+    function copyCsv() {
+        var r = readIds();
+        if (r.bad.length) return toast('Fix the invalid Order Id(s) first.');
+        if (!r.good.length) return toast('Enter at least one Order Id.');
+        if (r.good.length > MAX_ORDERS) return toast('At most ' + MAX_ORDERS + ' Orders at a time.');
+        if (copying) return;
+        copying = true;
+        var btn = $('ou_copyBtn'); btn.disabled = true;
+        var result = buildCopyText(r.good);           /* the lookup starts now; nothing is awaited before the clipboard call below */
+        var finish = function () { copying = false; btn.disabled = false; };
+
+        var viaItem = null;
+        if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+            try {
+                viaItem = navigator.clipboard.write([new ClipboardItem({
+                    'text/plain': result.then(function (res) { if (!res) throw new Error('nothing to copy'); return new Blob([res.text], { type: 'text/plain' }); })
+                })]);
+            } catch (e) { viaItem = null; }
+        }
+        if (viaItem) {
+            viaItem.then(function () { return result; }).then(function (res) { finish(); if (res) toast('Copied ' + res.count + ' row(s), tab-separated'); })
+                   .catch(function () {
+                       /* either the lookup failed (already reported by freshRows) or the browser refused the write */
+                       result.then(function (res) { finish(); if (res) showManualCopy(res); }, function () { finish(); });
+                   });
+            return;
+        }
+        result.then(function (res) {
+            finish();
+            if (!res) return;                          /* freshRows already told the user why */
+            writeText(res.text).then(function () { toast('Copied ' + res.count + ' row(s), tab-separated'); }, function () { showManualCopy(res); });
+        }, function () { finish(); toast('Could not copy'); });
+    }
+    /* plain clipboard write with the older execCommand route as a second try; rejects if neither worked */
+    function writeText(text) {
+        function legacy() {
+            return new Promise(function (resolve, reject) {
+                var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed'; ta.style.top = '-9999px';
+                document.body.appendChild(ta); ta.select();
+                var ok = false;
+                try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                document.body.removeChild(ta);
+                ok ? resolve() : reject(new Error('copy refused'));
+            });
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).catch(legacy);
+        return legacy();
+    }
+    /* last resort: show the text selected in a box, so it can always be copied by hand (Cmd+C / Ctrl+C) */
+    function showManualCopy(res) {
+        var ov = document.createElement('div');
+        ov.className = 'fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50';
+        ov.innerHTML = '<div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-3xl">' +
+            '<h3 class="text-lg font-semibold text-gray-800 mb-1">Copy these ' + res.count + ' row(s)</h3>' +
+            '<p class="text-xs text-gray-500 mb-2">Your browser would not let the page copy automatically. The text is selected: press Cmd+C (Mac) or Ctrl+C, then paste into a sheet.</p>' +
+            '<textarea readonly rows="8" class="w-full font-mono text-xs border border-gray-300 rounded p-2 text-gray-800 bg-gray-50" style="white-space:pre"></textarea>' +
+            '<div class="flex justify-end mt-3"><button type="button" class="text-xs bg-slate-200 text-slate-700 font-semibold py-1 px-3 rounded-md hover:bg-slate-300">Close</button></div></div>';
+        var ta = ov.querySelector('textarea'); ta.value = res.text;
+        var close = function () { document.removeEventListener('keydown', onKey); ov.remove(); };
+        var onKey = function (e) { if (e.key === 'Escape') close(); };
+        ov.querySelector('button').onclick = close;
+        ov.onclick = function (e) { if (e.target === ov) close(); };
+        document.addEventListener('keydown', onKey);
+        document.body.appendChild(ov);
+        ta.focus(); ta.select();
+    }
+
+    function confirmUpdate(org, total, rhCount, noRhCount) {
+        return new Promise(function (resolve) {
+            var uat = /uat/i.test(org);
+            var ov = document.createElement('div');
+            ov.className = 'fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50';
+            ov.innerHTML = '<div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">' +
+                '<h3 class="text-lg font-semibold text-gray-800 mb-2">Update Orders in Salesforce?</h3>' +
+                '<p class="text-sm text-gray-700 mb-2">This <b>updates ' + total + ' existing Order record(s)</b> in <b class="' + (uat ? 'text-red-600' : '') + '">' + esc(org) + (uat ? ' (UAT)' : '') + '</b> with the values shown on this page.</p>' +
+                '<ul class="text-sm text-gray-700 mb-2 list-disc ml-5">' +
+                '<li><b>' + rhCount + '</b> with an RH product (not RHA): Carrier, Service Level and Account Number are <b>set</b>.</li>' +
+                '<li><b' + (noRhCount ? ' class="text-red-600"' : '') + '>' + noRhCount + '</b> without an RH product (RHA does not count): those three fields are<b' + (noRhCount ? ' class="text-red-600"' : '') + '>cleared</b>.</li></ul>' +
+                '<p class="text-xs text-gray-500 mb-4">All Orders are updated together: if one is rejected, none are. Blank fields, and Sync to NetSuite when unticked, are left unchanged. The previous values are not saved, so this cannot be undone from here.</p>' +
+                '<div class="flex justify-end gap-2">' +
+                '<button type="button" data-act="no" class="text-xs bg-slate-200 text-slate-700 font-semibold py-1 px-3 rounded-md hover:bg-slate-300">Cancel</button>' +
+                '<button type="button" data-act="yes" class="text-xs bg-emerald-600 text-white font-semibold py-1 px-3 rounded-md hover:bg-emerald-700">Update ' + total + ' Order(s)</button></div></div>';
+            var done = function (v) { document.removeEventListener('keydown', onKey); ov.remove(); resolve(v); };
+            var onKey = function (e) { if (e.key === 'Escape') done(false); };
+            ov.querySelector('[data-act="no"]').onclick = function () { done(false); };
+            ov.querySelector('[data-act="yes"]').onclick = function () { done(true); };
+            ov.onclick = function (e) { if (e.target === ov) done(false); };
+            document.addEventListener('keydown', onKey);
+            document.body.appendChild(ov);
+            ov.querySelector('[data-act="no"]').focus();
+        });
+    }
+    async function dataImport() {
+        if (importing) return;
+        var r = readIds();
+        if (r.bad.length) return toast('Fix the invalid Order Id(s) first.');
+        if (!r.good.length) return toast('Enter at least one Order Id.');
+        if (r.good.length > MAX_ORDERS) return toast('At most ' + MAX_ORDERS + ' Orders at a time.');
+        var org = orgName();
+        var btn = $('ou_importBtn');
+        importing = true; btn.disabled = true; btn.textContent = 'Checking products…';
+        try {
+            var rows = await freshRows(r.good);
+            if (!rows) return;
+            if (rows.some(function (row) { return Object.keys(row).length < 2; })) return toast('Fill in at least one value to update.');
+            var noRh = rows.filter(function (row) { return row.nullFields; }).length;
+            btn.textContent = 'Data Import';
+            if (!(await confirmUpdate(org, rows.length, rows.length - noRh, noRh))) return;
+            btn.textContent = 'Updating…';
+            showResult('Updating ' + rows.length + ' Order(s) in ' + org + '…', '');
+            var resp = await fetch(window.SF_BRIDGE_URL + '/api/order-update', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ org: org, rows: rows })
+            });
+            var d = await resp.json();
+            if (d.error) throw new Error(d.error);
+            if (!d.success) {
+                showResult('Nothing was updated. ' + (d.errors || []).join(' | '), 'bad');
+                return toast('Update rejected by Salesforce. Nothing was changed.');
+            }
+            showResult('Updated ' + d.updated + ' Order(s) in ' + org + ' (' + (rows.length - noRh) + ' with RH: shipping values set, ' + noRh + ' without RH: cleared).', 'ok');
+            toast(d.updated + ' Order(s) updated');
+        } catch (err) {
+            var msg = friendlyErr(err);
+            showResult('Update failed: ' + msg + ' (check Salesforce before retrying, in case it partly went through)', 'bad');
+            toast('Update failed');
+        } finally {
+            importing = false; btn.disabled = false; btn.textContent = 'Data Import';
+        }
+    }
+
+    /* ---- Order Number -> Order Ids: typing order numbers fills the Order Ids box from Salesforce ---- */
+    var numInput = $('ou_orderNumbers'), numSeq = 0, numTimer;
+    function numMsg(text, tone) {
+        var el = $('ou_numResult'); if (!el) return;
+        if (!text) { el.classList.add('hidden'); el.textContent = ''; return; }
+        el.classList.remove('hidden'); el.textContent = text;
+        el.className = 'text-xs mt-1 ' + (tone === 'ok' ? 'text-emerald-500' : tone === 'bad' ? 'text-red-500' : 'text-gray-500');
+    }
+    function readNumbers() {
+        var raw = numInput.value.split(/[\s,;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+        var seen = {}, good = [], bad = [];
+        raw.forEach(function (n) {
+            if (!/^[A-Za-z0-9-]{1,30}$/.test(n)) { bad.push(n); return; }
+            if (!seen[n]) { seen[n] = 1; good.push(n); }
+        });
+        return { good: good, bad: bad };
+    }
+    async function fillIdsFromNumbers() {
+        var seq = ++numSeq, r = readNumbers(), org = orgName();
+        if (!r.good.length && !r.bad.length) { numMsg(''); return; }
+        if (r.bad.length) { numMsg('Not a valid order number: ' + r.bad.join(', '), 'bad'); return; }
+        if (r.good.length > MAX_ORDERS) { numMsg('At most ' + MAX_ORDERS + ' order numbers at a time.', 'bad'); return; }
+        numMsg('Looking up ' + r.good.length + ' order number(s) in ' + org + '…', '');
+        try {
+            var resp = await fetch(window.SF_BRIDGE_URL + '/api/order-ids-by-number?' + new URLSearchParams({ numbers: r.good.join(','), org: org }));
+            var d = await resp.json();
+            if (seq !== numSeq) return;                      /* the field changed while this was running */
+            if (d.error) throw new Error(d.error);
+            if (!d.success) throw new Error('Unexpected response from the bridge');
+            var byNumber = {};
+            d.orders.forEach(function (o) { byNumber[String(o.orderNumber).trim()] = o.orderId; });
+            var found = r.good.filter(function (n) { return byNumber[n]; });
+            var missing = r.good.filter(function (n) { return !byNumber[n]; });
+            if (!found.length) { numMsg('No Order found in ' + org + ' for: ' + missing.join(', ') + '. The Order Ids box was not changed.', 'bad'); return; }
+            ids.value = found.map(function (n) { return byNumber[n]; }).join('\n');
+            ids.dispatchEvent(new Event('input', { bubbles: true }));   /* runs the preview, the product check and the saved-value update */
+            numMsg('Filled ' + found.length + ' Order Id(s) from ' + org + (missing.length ? '. Not found: ' + missing.join(', ') : '.'), missing.length ? 'bad' : 'ok');
+        } catch (err) {
+            if (seq !== numSeq) return;
+            numMsg('Could not look up the order number(s): ' + friendlyErr(err), 'bad');
+        }
+    }
+    if (numInput) {
+        numInput.addEventListener('input', function () { clearTimeout(numTimer); numTimer = setTimeout(fillIdsFromNumbers, 700); });
+        numInput.addEventListener('change', function () { clearTimeout(numTimer); fillIdsFromNumbers(); });
+    }
+
+    /* Clear: wipes the Order Number and the Order Ids (and their preview and messages). Shared Values are not touched. */
+    function clearOrders() {
+        clearTimeout(numTimer); clearTimeout(infoTimer);
+        numSeq++; infoSeq++;                         /* a lookup still in flight must not refill what was just cleared */
+        lookupError = '';
+        if (numInput) numInput.value = '';
+        numMsg('');
+        ids.value = '';
+        ids.dispatchEvent(new Event('input', { bubbles: true }));   /* redraws the empty preview and saves the empty box, so a reload stays empty */
+        var res = $('ou_result'); if (res) { res.classList.add('hidden'); res.textContent = ''; }
+        ids.focus();
+    }
+    $('ou_clearBtn').onclick = function () { if (!importing) clearOrders(); };
+
+    $('ou_importBtn').onclick = dataImport;
+    $('ou_copyBtn').onclick = copyCsv;
+    var infoTimer;
+    ids.addEventListener('input', function () { renderPreview(); clearTimeout(infoTimer); infoTimer = setTimeout(refreshInfo, 600); });
+    COLS.forEach(function (c) { var el = $('ou_' + c); if (el) { el.addEventListener('input', renderPreview); el.addEventListener('change', renderPreview); } });
+    if ($('sf_orgSelect')) $('sf_orgSelect').addEventListener('change', function () { refreshInfo(); if (numInput && numInput.value.trim()) fillIdsFromNumbers(); });
+    if (window.EMT) window.EMT.watchInput(ids);
+    refreshInfo();
+})();
+</script>
+
+<script>
+/* Asset Creation (PO & Shipping Update): one Asset row per Order product, created through the bridge's /api/asset-create */
+(function () {
+    var ORDER_ID = /^801[a-zA-Z0-9]{12}([a-zA-Z0-9]{3})?$/;
+    var MAX_ORDERS = 50, MAX_ASSETS = 50;
+    var UNASSIGNED_NAME = 'Unassigned', UNASSIGNED_ID = '0014000001kaTn2AAE';
+    var $ = function (id) { return document.getElementById(id); };
+    var box = $('ac_tableContainer');
+    if (!box) return;
+    var rows = [];                 /* [{ orderNumber, accountId, accountName, productId, productName, name, serial, on }] */
+    var loading = false, creating = false;
+
+    function toast(msg) {
+        var b = $('messageBox'); if (!b) return;
+        b.textContent = msg; b.classList.add('visible');
+        setTimeout(function () { b.classList.remove('visible'); }, 2500);
+    }
+    function esc(s) { var d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
+    function orgName() { return ($('sf_orgSelect') && $('sf_orgSelect').value) || 'rbkqa'; }
+    function friendlyErr(err) {
+        if (err.message === 'Not found') return 'The bridge is running an old version without this feature. Restart it: node sf-bridge-server.js';
+        if (err instanceof TypeError) return 'Bridge server offline. Run: node sf-bridge-server.js';
+        return (window.sfErrMsg ? window.sfErrMsg(err.message) : err.message) || 'request failed';
+    }
+    function showResult(text, tone) {
+        var el = $('ac_result'); el.classList.remove('hidden'); el.textContent = text;
+        el.className = 'text-xs mb-2 ' + (tone === 'ok' ? 'text-emerald-600 font-semibold' : tone === 'bad' ? 'text-red-600' : 'text-gray-500');
+    }
+    /* the Order Ids typed in the PO & Shipping Update box above: valid ones only, duplicates dropped */
+    function readIds() {
+        var el = $('ou_orderIds');
+        var raw = (el ? el.value : '').split(/[\s,;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+        var seen = {}, good = [], bad = [];
+        raw.forEach(function (id) {
+            if (!ORDER_ID.test(id)) { bad.push(id); return; }
+            if (!seen[id]) { seen[id] = 1; good.push(id); }
+        });
+        return { good: good, bad: bad };
+    }
+
+    function render() {
+        if (!rows.length) { box.innerHTML = ''; return; }
+        var head = '<th class="px-4 py-2">Create</th><th class="px-4 py-2">Order #</th><th class="px-4 py-2">Quote</th><th class="px-4 py-2">Account</th><th class="px-4 py-2">Product</th><th class="px-4 py-2">Unit</th><th class="px-4 py-2">Asset Name</th><th class="px-4 py-2">Serial Number</th>';
+        var body = rows.map(function (r, i) {
+            var noAcct = !r.accountId;
+            return '<tr>' +
+                '<td><input type="checkbox" data-i="' + i + '" data-f="on"' + (r.on ? ' checked' : '') + (noAcct ? ' disabled' : '') + '></td>' +
+                '<td><input type="text" value="' + esc(r.orderNumber) + '" style="min-width:5.5rem" readonly></td>' +
+                '<td><input type="text" value="' + esc(r.quoteName) + '" title="' + esc(r.quoteId) + '" style="min-width:6.5rem" readonly></td>' +
+                '<td><input type="text" value="' + esc(noAcct ? '(Unassigned Account not found)' : r.accountName) + '" title="' + esc(r.accountId) + '" style="min-width:12rem' + (noAcct ? ';color:#f87171;font-weight:700' : '') + '" readonly></td>' +
+                '<td><input type="text" value="' + esc(r.productName) + '" title="' + esc(r.productId) + '" style="min-width:14rem" readonly></td>' +
+                '<td><input type="text" value="' + esc(r.unit) + '" style="min-width:4.5rem" readonly></td>' +
+                '<td><input type="text" data-i="' + i + '" data-f="name" value="' + esc(r.name) + '" style="min-width:14rem"></td>' +
+                '<td><input type="text" data-i="' + i + '" data-f="serial" value="' + esc(r.serial) + '" style="min-width:12rem"></td>' +
+                '</tr>';
+        }).join('');
+        box.innerHTML = '<div class="overflow-x-auto rounded-lg border border-gray-200"><table class="min-w-full"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+    }
+    /* edits go straight into rows[]; no redraw, so the cursor stays where it is */
+    box.addEventListener('input', function (e) {
+        var t = e.target, i = t.getAttribute('data-i'), f = t.getAttribute('data-f');
+        if (i === null || !rows[i]) return;
+        if (f === 'on') rows[i].on = t.checked;
+        else if (f === 'name') { rows[i].name = t.value; rows[i].nameEdited = true; }
+        else if (f === 'serial') {
+            rows[i].serial = t.value;
+            /* the Asset Name follows the serial until the user types in the Asset Name themselves */
+            if (!rows[i].nameEdited) {
+                rows[i].name = t.value;
+                var nameBox = box.querySelector('input[data-f="name"][data-i="' + i + '"]');
+                if (nameBox) nameBox.value = t.value;
+            }
+        }
+    });
+
+    /* RRR + ddMMyyyy + HHmmss + a 2-digit number, e.g. RRR1707202609181705. One timestamp per load; the number keeps the rows apart. */
+    function serialStamp() {
+        var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); };
+        return 'RRR' + p(d.getDate()) + p(d.getMonth() + 1) + d.getFullYear() + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+    }
+
+    async function load() {
+        if (loading || creating) return;
+        var r = readIds();
+        if (r.bad.length) return toast('Fix the invalid Order Id(s) above first.');
+        if (!r.good.length) return toast('Enter at least one Order Id above.');
+        if (r.good.length > MAX_ORDERS) return toast('At most ' + MAX_ORDERS + ' Orders at a time.');
+        var org = orgName(), btn = $('ac_loadBtn');
+        loading = true; btn.disabled = true; btn.textContent = 'Loading…';
+        try {
+            var resp = await fetch(window.SF_BRIDGE_URL + '/api/order-asset-info?' + new URLSearchParams({ ids: r.good.join(','), org: org }));
+            var d = await resp.json();
+            if (d.error) throw new Error(d.error);
+            if (!d.success) throw new Error('Unexpected response from the bridge');
+            var byId = {};
+            d.orders.forEach(function (o) { byId[o.orderId.slice(0, 15)] = o; });
+            var missing = r.good.filter(function (id) { return !byId[id.slice(0, 15)]; });
+            /* every Asset goes on the Account "Unassigned" with this fixed Id */
+            var acct = { id: UNASSIGNED_ID, name: UNASSIGNED_NAME };
+            var out = [], noQuote = [], noRh = [], capped = [], stamp = serialStamp(), seqNo = 0;
+            r.good.forEach(function (id) {
+                var o = byId[id.slice(0, 15)]; if (!o) return;
+                if (!o.quoteId) { noQuote.push(o.orderNumber || id); return; }
+                if (!o.items.length) noRh.push(o.orderNumber || id);
+                o.items.forEach(function (it) {
+                    /* one Asset per unit: quantity 2 gives two rows. A blank or odd quantity counts as 1; a huge one is cut at the limit so it cannot flood the table. */
+                    var qty = Math.max(1, Math.floor(Number(it.quantity)) || 1);
+                    if (qty > MAX_ASSETS) { capped.push(it.productName + ' (qty ' + qty + ')'); qty = MAX_ASSETS + 1; }
+                    for (var u = 1; u <= qty; u++) {
+                        var serial = stamp + String(++seqNo).padStart(2, '0');
+                        out.push({ orderNumber: o.orderNumber, quoteId: o.quoteId, quoteName: o.quoteName, accountId: acct.id, accountName: acct.name,
+                            productId: it.productId, productName: it.productName, name: serial, serial: serial, nameEdited: false, on: !!acct.id,
+                            unit: u + ' of ' + (qty > MAX_ASSETS ? Math.floor(Number(it.quantity)) : qty) });
+                    }
+                });
+            });
+            rows = out; render();
+            var notes = [out.length + ' RH/RHA Asset row(s) from ' + (r.good.length - missing.length) + ' Order(s) in ' + org];
+            if (missing.length) notes.push('not found: ' + missing.join(', '));
+            if (noQuote.length) notes.push('no Quote on the Order: ' + noQuote.join(', '));
+            if (noRh.length) notes.push('no RH or RHA line on the Quote of: ' + noRh.join(', '));
+            if (capped.length) notes.push('quantity too large to list every unit: ' + capped.join(', '));
+            notes.push('Account: ' + acct.name + ' (' + acct.id + ')');
+            /* if this org's "Unassigned" Account has a different Id, say so: the fixed Id would be rejected by Salesforce */
+            if (d.unassigned && d.unassigned.id && d.unassigned.id.slice(0, 15) !== acct.id.slice(0, 15)) notes.push('warning: ' + org + ' has "Unassigned" as ' + d.unassigned.id + ', not ' + acct.id);
+            if (out.length > MAX_ASSETS) notes.push('at most ' + MAX_ASSETS + ' Assets at a time: untick rows to get under the limit');
+            showResult(notes.join(' · '), (missing.length || out.length > MAX_ASSETS || notes.some(function (n) { return n.indexOf('warning:') === 0; })) ? 'bad' : '');
+        } catch (err) {
+            showResult('Could not load the Orders: ' + friendlyErr(err), 'bad');
+            toast('Could not load Orders');
+        } finally {
+            loading = false; btn.disabled = false; btn.textContent = 'Load from Orders';
+        }
+    }
+
+    function confirmCreate(org, total) {
+        return new Promise(function (resolve) {
+            var uat = /uat/i.test(org);
+            var ov = document.createElement('div');
+            ov.className = 'fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50';
+            ov.innerHTML = '<div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">' +
+                '<h3 class="text-lg font-semibold text-gray-800 mb-2">Create Assets in Salesforce?</h3>' +
+                '<p class="text-sm text-gray-700 mb-2">This <b>creates ' + total + ' new Asset record(s)</b> in <b class="' + (uat ? 'text-red-600' : '') + '">' + esc(org) + (uat ? ' (UAT)' : '') + '</b> with the values shown in the table.</p>' +
+                '<p class="text-xs text-gray-500 mb-4">All Assets are created together: if one is rejected, none are. Clicking Create again after a success makes duplicates, and the new Assets cannot be removed from here.</p>' +
+                '<div class="flex justify-end gap-2">' +
+                '<button type="button" data-act="no" class="text-xs bg-slate-200 text-slate-700 font-semibold py-1 px-3 rounded-md hover:bg-slate-300">Cancel</button>' +
+                '<button type="button" data-act="yes" class="text-xs bg-emerald-600 text-white font-semibold py-1 px-3 rounded-md hover:bg-emerald-700">Create ' + total + ' Asset(s)</button></div></div>';
+            var done = function (v) { document.removeEventListener('keydown', onKey); ov.remove(); resolve(v); };
+            var onKey = function (e) { if (e.key === 'Escape') done(false); };
+            ov.querySelector('[data-act="no"]').onclick = function () { done(false); };
+            ov.querySelector('[data-act="yes"]').onclick = function () { done(true); };
+            ov.onclick = function (e) { if (e.target === ov) done(false); };
+            document.addEventListener('keydown', onKey);
+            document.body.appendChild(ov);
+            ov.querySelector('[data-act="no"]').focus();
+        });
+    }
+
+    async function create() {
+        if (creating || loading) return;
+        var picked = rows.filter(function (r) { return r.on && r.accountId; });
+        if (!rows.length) return toast('Click Load from Orders first.');
+        if (!picked.length) return toast('Tick at least one row.');
+        if (picked.length > MAX_ASSETS) return toast('At most ' + MAX_ASSETS + ' Assets at a time.');
+        if (picked.some(function (r) { return !r.name.trim(); })) return toast('Every ticked row needs an Asset Name.');
+        if (picked.some(function (r) { return !r.serial.trim(); })) return toast('Every ticked row needs a Serial Number.');
+        var serials = picked.map(function (r) { return r.serial.trim(); });
+        if (serials.some(function (s, i) { return serials.indexOf(s) !== i; })) return toast('Two ticked rows have the same Serial Number.');
+        var org = orgName(), btn = $('ac_createBtn');
+        if (!(await confirmCreate(org, picked.length))) return;
+        creating = true; btn.disabled = true; btn.textContent = 'Creating…';
+        showResult('Creating ' + picked.length + ' Asset(s) in ' + org + '…', '');
+        try {
+            var resp = await fetch(window.SF_BRIDGE_URL + '/api/asset-create', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ org: org, rows: picked.map(function (r) {
+                    /* the one serial goes to SerialNumber and serial_number__c; Name is the serial too unless it was edited by hand */
+                    return { Name: r.name.trim(), SerialNumber: r.serial.trim(), serial_number__c: r.serial.trim(), Product2Id: r.productId, AccountId: r.accountId };
+                }) })
+            });
+            var d = await resp.json();
+            if (d.error) throw new Error(d.error);
+            if (!d.success) {
+                showResult('Nothing was created. ' + (d.errors || []).join(' | '), 'bad');
+                return toast('Rejected by Salesforce. Nothing was created.');
+            }
+            /* created rows are unticked, so a second click cannot make duplicates */
+            picked.forEach(function (r) { r.on = false; });
+            render();
+            showResult('Created ' + d.inserted + ' Asset(s) in ' + org + '. Ids: ' + d.ids.join(', '), 'ok');
+            toast(d.inserted + ' Asset(s) created');
+        } catch (err) {
+            showResult('Create failed: ' + friendlyErr(err) + ' (check Salesforce before retrying, in case it partly went through)', 'bad');
+            toast('Create failed');
+        } finally {
+            creating = false; btn.disabled = false; btn.textContent = 'Create Assets';
+        }
+    }
+
+    $('ac_loadBtn').onclick = load;
+    $('ac_createBtn').onclick = create;
+    $('ac_clearBtn').onclick = function () {
+        if (creating || loading) return;
+        rows = []; render();
+        var el = $('ac_result'); el.classList.add('hidden'); el.textContent = '';
+    };
+    /* rows belong to one org: switching org drops them, so they can never be created in the wrong one */
+    if ($('sf_orgSelect')) $('sf_orgSelect').addEventListener('change', function () {
+        if (creating || loading || !rows.length) return;
+        rows = []; render(); showResult('Org changed: click Load from Orders again.', '');
+    });
+})();
+</script>
+
+<!-- ============================================= -->
+<!-- MODULE TABS: drive the Select Module dropdown  -->
+<!-- ============================================= -->
+<script>
+(function () {
+    var KEY = 'emt_activeModule';
+    var sel = document.getElementById('logicSelector');       /* hidden: the control every module reads */
+    var other = document.getElementById('otherModuleSelect'); /* visible: the modules that are not tabs */
+    var bar = document.getElementById('moduleTabs');
+    if (!sel || !bar) return;
+    var tabs = Array.prototype.slice.call(bar.querySelectorAll('.module-tab-btn'));
+    var tabModules = tabs.map(function (t) { return t.getAttribute('data-module'); });
+
+    function sync() {
+        if (other) other.value = tabModules.indexOf(sel.value) === -1 ? sel.value : '';
+        tabs.forEach(function (t) {
+            var on = t.getAttribute('data-module') === sel.value;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+            t.tabIndex = on ? 0 : -1;
+        });
+    }
+    function choose(module) {
+        if (sel.value !== module) {
+            sel.value = module;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));   /* runs every existing change handler */
+        }
+        try { localStorage.setItem(KEY, module); } catch (e) {}
+        sync();
+    }
+    tabs.forEach(function (t, i) {
+        t.addEventListener('click', function () { choose(t.getAttribute('data-module')); });
+        t.addEventListener('keydown', function (e) {
+            var j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : -1;
+            if (j < 0) return;
+            j = (j + tabs.length) % tabs.length;
+            tabs[j].focus(); choose(tabs[j].getAttribute('data-module'));
+            e.preventDefault();
+        });
+    });
+    /* the visible dropdown (other modules) drives the hidden one, so each module's change handlers still run */
+    if (other) other.addEventListener('change', function () { if (other.value) choose(other.value); });
+    sel.addEventListener('change', function () {
+        try { localStorage.setItem(KEY, sel.value); } catch (e) {}
+        sync();
+    });
+
+    /* open on the last module used; first visit lands on the first tab instead of a blank "— Select a Module —" */
+    var saved = '';
+    try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
+    var valid = Array.prototype.some.call(sel.options, function (o) { return o.value === saved && o.value; });
+    /* wait for DOMContentLoaded: this script is last, so by then App.init() and the other modules have attached their change handlers */
+    function start() {
+        if (!sel.value) choose(valid ? saved : tabs[0].getAttribute('data-module'));
+        else sync();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+})();
 </script>
 
 </body>

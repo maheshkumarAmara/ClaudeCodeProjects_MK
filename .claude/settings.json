@@ -1,7 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(python3 /Users/Amara.Maheshkumar/Documents/ClaudeCodeProjects/.claude/commands/render_marketplace_email.py*)",
+      "Bash(/Users/Amara.Maheshkumar/venv/bin/python /Users/Amara.Maheshkumar/Documents/ClaudeCodeProjects_GIT/ClaudeCodeProjects_MK/.claude/commands/render_marketplace_email.py*)",
       "Bash(echo*base64*)",
       "mcp__gmail__send_email",
       "mcp__gmail__read_email",

@@ -1,11 +1,13 @@
 """Home — card-style landing page.
 
 Entry script for the app (launch.sh runs it). Shows one card per tool; each card
-opens the matching page in pages/. Purely navigation: no tool logic lives here.
+opens the matching page in pages/ in its own browser tab, so several tools can be used at once and Home
+stays open. Purely navigation: no tool logic lives here.
+
+Each tab is its own Streamlit session. Only Order Validation and Developer Console keep anything in the
+session (the QA / UAT choice and the Salesforce "Connect" click), so those two ask for it again in a new tab.
 """
 
-import os
-import urllib.request
 from pathlib import Path
 
 import streamlit as st
@@ -15,25 +17,6 @@ from theme import apply_theme
 
 st.set_page_config(page_title="Home · Rubrik", page_icon="🏠", layout="wide")
 
-
-def _ask_tool_tabs_to_close() -> None:
-    # Server to server, so no browser restriction applies. An open tool tab closes itself when
-    # it sees the request: the PO Processing Engine tab polls for it, the Jira Dashboard tab is
-    # told over its websocket. Errors are ignored: a tool may simply not be running.
-    po_port = os.environ.get("PO_ENGINE_PORT", "8012")
-    jira_port = os.environ.get("JIRA_DASHBOARD_PORT", "8020")
-    for url in (
-        f"http://127.0.0.1:{po_port}/api/close-request",
-        f"http://127.0.0.1:{jira_port}/api/close-tab",
-    ):
-        try:
-            request = urllib.request.Request(url, data=b"", method="POST")
-            urllib.request.urlopen(request, timeout=1).close()
-        except Exception:
-            pass
-
-
-_ask_tool_tabs_to_close()
 
 apply_theme("home")
 
@@ -51,40 +34,50 @@ CARDS = [
     ("📊", "Jira Dashboard",
      "Track boards, sprints, test cases and alerts from Jira in one dashboard",
      "pages/Jira_Dashboard.py"),
-    ("🧾", "EDI Validator",
+    ("🧾", "EDI Order Ops Tool",
      "Look up order and quote data through the local bridge for EDI order checks",
      "pages/EDI_Validator.py"),
     ("💻", "Developer Console",
      "Run Anonymous Apex and SOQL against QA/UAT, with confirmation for DML and a run history",
      "pages/Developer_Console.py"),
-    ("🗂️", "PO Validation",
+    ("🗂️", "PO Validation (PO only)",
      "Validate a distributor PO against the Salesforce quote with /pov and get an Excel report",
      "pages/PO_Validation_POV.py"),
-    ("📨", "PO_EDI Validation",
+    ("📨", "PO Validation (+ EDI 850)",
      "Validate a distributor PO, and its optional X12 850 .edi file, against the Salesforce quote with /pov_EDI and get an Excel report",
      "pages/PO_Validation_EDI.py"),
-    ("📑", "PO_Agent Validation",
+    ("📑", "PO Validation (+ JSON)",
      "Validate a distributor PO, and its optional JSON, against the Salesforce quote with /povAgent and get an Excel report",
      "pages/PO_Validation.py"),
     ("✉️", "Marketplace Email",
      "Build the /MarketPlaceAutomation command for AWS, GCP and Azure marketplace notification emails",
      "pages/Marketplace_Email.py"),
-    ("🧪", "Test Case Review",
-     "Review test cases for a Jira story, find coverage gaps and get a Go / No-Go verdict with /test-case-review",
-     "pages/Test_Case_Review.py"),
     ("🎉", "Go-Live Congrats",
      "Write a go-live congratulations message with a QA spotlight and post it to Slack with /go-live-congrats",
      "pages/Go_Live_Congrats.py"),
+    ("📝", "BRD-Jira Validator",
+     "Compare a BRD (Google Doc or Word file) against its linked Jira tickets and highlight mismatches",
+     "pages/BRD_Jira_Validator.py"),
+    ("🔬", "EDI 850 Analyzer",
+     "Upload an X12 850 and read it segment by segment: position, required vs optional, and each element",
+     "pages/EDI_Analyzer.py"),
 ]
-COLUMNS = 3  # the width a card has in a row of three; shorter rows are centred at this width
+COLUMNS = 3  # the width a card has in a row of three; a shorter row keeps that width and sits at the left
 
-# Card titles per row, in display order. A row may hold any number of cards.
-ROWS = [
-    ["Order Validation", "EDI Validator", "Test Case Review"],
-    ["Jira Dashboard", "Marketplace Email", "PO Processing Engine"],
-    ["PO Validation", "PO_Agent Validation", "PO_EDI Validation"],
-    ["SOQL Builder", "Developer Console", "Go-Live Congrats"],
+# The cards by what a person is trying to do: (group heading, card titles in display order).
+# A group holds at most COLUMNS cards, so each group is one row.
+GROUPS = [
+    ("Validate an order", ["Order Validation", "EDI Order Ops Tool"]),
+    ("Validate a purchase order", ["PO Validation (PO only)", "PO Validation (+ JSON)", "PO Validation (+ EDI 850)"]),
+    ("Read and prepare documents", ["EDI 850 Analyzer", "PO Processing Engine", "BRD-Jira Validator"]),
+    ("Salesforce and Jira", ["SOQL Builder", "Developer Console", "Jira Dashboard"]),
+    ("Communicate", ["Marketplace Email", "Go-Live Congrats"]),
 ]
+
+# Cards kept in CARDS and GROUPS (and their pages in pages/) but not drawn on Home. Hiding is only this set: to show a card
+# again, remove its title here. The EDI 850 Analyzer is reached from the "EDI Analyzer" button on the EDI Distributors
+# page (EDI Order Ops Tool), which opens it with the generated EDI already loaded.
+HIDDEN_CARDS = {"EDI 850 Analyzer"}
 
 st.markdown(
     '<div class="home-hero"><h1>What would you like to do?</h1>'
@@ -93,17 +86,18 @@ st.markdown(
 )
 
 _by_title = {card[1]: card for card in CARDS}
-assert sorted(t for r in ROWS for t in r) == sorted(_by_title), "ROWS must list every card exactly once"
+assert sorted(t for _, ts in GROUPS for t in ts) == sorted(_by_title), "GROUPS must list every card exactly once"
+assert all(len(ts) <= COLUMNS for _, ts in GROUPS), "a group is one row, so it holds at most COLUMNS cards"
 
-for titles in ROWS:
-    row = [_by_title[t] for t in titles]
-    if len(row) < COLUMNS:
-        # A short row is centred: equal spacer columns on both sides keep each card
-        # the same width as the cards in a row of three.
-        pad = (COLUMNS - len(row)) / 2
-        cols = st.columns([pad, *[1] * len(row), pad])[1:1 + len(row)]
-    else:
-        cols = st.columns(len(row))
+# One continuous grid, COLUMNS cards per row, with no section headings. GROUPS still decides the ORDER of the cards (and
+# stays in this file, with the headings in it, so the sections can be brought back by drawing them again); it is just
+# flattened here. Hidden cards are skipped.
+_visible = [_by_title[t] for _, titles in GROUPS for t in titles if t not in HIDDEN_CARDS]
+_rows = [_visible[i:i + COLUMNS] for i in range(0, len(_visible), COLUMNS)]
+
+for row in _rows:
+    # Always COLUMNS columns, so a card is the same width in every row; a short last row leaves the right ones empty.
+    cols = st.columns(COLUMNS)[:len(row)]
     for col, (icon, title, description, page) in zip(cols, row):
         with col:
             with st.container(border=True, key=f"home_card_{Path(page).stem}"):
@@ -116,8 +110,10 @@ for titles in ROWS:
                 # Hidden by CSS; the script below clicks it when the card is clicked.
                 st.page_link(page, label=title)
 
-# Forward a click anywhere on a card to that card's page link. The page link does the
-# navigation inside the same Streamlit session (so the Salesforce connection is kept).
+# Open a card's page in a new tab when the card is clicked. The hidden page link's href is the page's real URL
+# (for example "EDI_Analyzer"), and every page loads on its own, so a new tab needs nothing from Home.
+# window.open is used rather than link.click(): Streamlit intercepts a click on its page links and navigates
+# inside the current tab, which is what this replaces. Modified clicks (Cmd/Ctrl, middle) are left to the browser.
 # The listener lives on the main page (window.parent), so it is replaced, not stacked, on reruns.
 components.html(
     """
@@ -132,54 +128,25 @@ components.html(
       var card = target.closest('[class*="st-key-home_card_"]');
       if (!card) { return; }
       var link = card.querySelector('[data-testid="stPageLink"] a');
-      if (link && target.closest("a") !== link) { event.preventDefault(); link.click(); }
+      if (!link) { return; }
+      // Always stop Streamlit's own in-tab navigation, including a click that landed on the link itself.
+      event.preventDefault();
+      event.stopPropagation();
+      var url = new URL(link.getAttribute("href"), host.location.href).href;
+      // One window per page: opening it again goes to the tab it already has, instead of opening a second one.
+      var opened = host.open(url, "ovPage_" + new URL(url).pathname.replace(/[^A-Za-z0-9_]/g, "_"));
+      if (opened) { try { opened.focus(); } catch (e) { /* the browser decides */ } }
+      // A popup blocker can refuse window.open; fall back to the same tab so a click never does nothing.
+      // This script runs in a sandboxed component iframe that may not navigate the page above it (that throws a
+      // SecurityError), so click an anchor in the top document instead: a navigation by the page itself.
+      if (!opened) {
+        var go = host.document.createElement("a");
+        go.href = url; go.target = "_self"; go.rel = "noopener"; go.style.display = "none";
+        host.document.body.appendChild(go); go.click(); go.remove();
+      }
     };
     host.__homeCardsHook = hook;
     host.document.addEventListener("click", hook, true);
-  })();
-</script>
-""",
-    height=0,
-)
-
-# Streamlit switches pages without reloading the browser tab, so the tool pages' own
-# "close with the page" hooks never fire when the user comes back here. Close the tabs
-# those pages opened (their references live on the main page), and clear the auto-open
-# stamps so the next visit to a tool page opens its tab again.
-components.html(
-    """
-<script>
-  (function () {
-    var host;
-    try { host = window.parent; host.document; } catch (e) { return; }
-    // A tool page leaves an auto-open stamp on the main page. It is still there when the user comes
-    // back to Home inside the same session, and gone after a reload of this tab. Only the first case
-    // can have left tabs behind that need closing by name (see the safety net below).
-    var cameFromToolPage = ["poEngineAutoOpenAt", "jiraDashboardAutoOpenAt", "soqlBuilderAutoOpenAt"]
-      .some(function (key) { return !!host[key]; });
-    ["poEngineTab", "jiraDashboardTab", "soqlBuilderTab"].forEach(function (key) {
-      var had = false;
-      try {
-        var tab = host[key];
-        had = !!tab;
-        if (tab && !tab.closed) { tab.close(); }
-      } catch (e) { /* already gone */ }
-      console.info("Home: " + key + (had ? " had a stored tab, close() called" : " had no stored tab"));
-      host[key] = null;
-    });
-    // Safety net: the tool pages open their tab under a fixed window name, so a tab whose
-    // reference was lost (e.g. two reruns racing) can still be found by that name and closed.
-    // window.open("", name) focuses a tab with that name, or opens a blank one if there is none, so it
-    // is skipped on a plain reload of Home: otherwise the browser jumps to another tab.
-    (cameFromToolPage ? ["poEngineWin", "jiraDashboardWin", "soqlBuilderWin"] : []).forEach(function (name) {
-      try {
-        var named = window.open("", name);
-        if (named) { named.close(); }
-      } catch (e) { /* blocked */ }
-    });
-    ["poEngineAutoOpenAt", "jiraDashboardAutoOpenAt", "soqlBuilderAutoOpenAt"].forEach(function (key) {
-      host[key] = 0;
-    });
   })();
 </script>
 """,

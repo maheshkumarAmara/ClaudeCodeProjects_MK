@@ -216,9 +216,22 @@ function formatScalarForTree(value, t) {
   return String(value);
 }
 
+// Serial number of the next tree row. Rows are built parent-first, in document order, so this counts
+// every row (collapsed ones too) 1, 2, 3 ... exactly as they read top to bottom when fully expanded.
+// renderTreeView resets it before each build.
+let treeSerial = 0;
+
+function countTreeRows(value) {
+  const t = typeOf(value);
+  if (t !== "object" && t !== "array") return 1;
+  const children = t === "array" ? value : Object.values(value);
+  return 1 + children.reduce((n, v) => n + countTreeRows(v), 0);
+}
+
 function buildTreeNode(value, key, path, depth, matchPaths) {
   const frag = document.createDocumentFragment();
   const t = typeOf(value);
+  const serial = ++treeSerial;
 
   const label = document.createElement("div");
   label.className = "json-node-label";
@@ -274,6 +287,13 @@ function buildTreeNode(value, key, path, depth, matchPaths) {
     frag.appendChild(label);
   }
 
+  // The serial number goes first on the row, ahead of the expand/collapse arrow. It has no "muted"
+  // class on purpose: Expand All / Collapse All find each row's arrow by that class.
+  const serialSpan = document.createElement("span");
+  serialSpan.className = "json-serial";
+  serialSpan.textContent = String(serial);
+  label.insertBefore(serialSpan, label.firstChild);
+
   return frag;
 }
 
@@ -284,6 +304,9 @@ function renderTreeView() {
     collectMatchAncestors(currentData, null, "$", searchTerm.toLowerCase(), s);
     return s;
   })() : null;
+  // Width of the serial-number column, in digits, so the numbers line up whatever the row count.
+  el.treeView.style.setProperty("--serial-ch", String(String(countTreeRows(currentData)).length));
+  treeSerial = 0;
   el.treeView.appendChild(buildTreeNode(currentData, null, "$", 0, matchPaths));
 }
 

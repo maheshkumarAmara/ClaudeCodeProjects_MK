@@ -1,11 +1,15 @@
+import asyncio
 import base64
 import inspect
 import json
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -15,7 +19,7 @@ import distributors
 import history
 import salesforce_client
 from sandbox_email import sandbox_fields
-from pdf_engine import compare, compress, convert, detect, email_edit, extractor, generator, resize
+from pdf_engine import compare, compare_fields, completeness, compress, convert, detect, drive_link, email_edit, extractor, generator, layout_coverage, resize
 from pdf_engine.common import untouched_order, without_pulled_discount
 from pdf_engine.sandbox_pdf import sandbox_pdf_emails
 from pdf_engine.strip_hidden import strip_hidden_text
@@ -42,14 +46,35 @@ async def compare_page(request: Request):
     return templates.TemplateResponse(request, "compare.html", {})
 
 
+@app.get("/completeness")
+async def completeness_page(request: Request):
+    return templates.TemplateResponse(request, "completeness.html", {})
+
+
 @app.get("/compressor")
 async def compressor_page(request: Request):
     return templates.TemplateResponse(request, "compressor.html", {})
 
 
+@app.get("/size-checker")
+async def size_checker_page():
+    # The size checker is part of the PDF Compressor page now; keep the old address working.
+    return RedirectResponse("/compressor")
+
+
 @app.get("/email-editor")
 async def email_editor_page(request: Request):
     return templates.TemplateResponse(request, "email_editor.html", {})
+
+
+@app.get("/json-editor")
+async def json_editor_page(request: Request):
+    return templates.TemplateResponse(request, "json_editor.html", {})
+
+
+@app.get("/cycle-time")
+async def cycle_time_page(request: Request):
+    return templates.TemplateResponse(request, "cycle_time.html", {})
 
 
 async def _read_pdf_upload(pdf: UploadFile) -> bytes:
@@ -61,6 +86,22 @@ async def _read_pdf_upload(pdf: UploadFile) -> bytes:
     if not pdf_bytes.startswith(b"%PDF"):
         raise HTTPException(status_code=400, detail="This file is not a PDF.")
     return pdf_bytes
+
+
+@app.post("/api/email-editor/drive")
+async def email_editor_drive(link: str = Form(...)):
+    """Fetches a PDF from a Google Drive link (shared as "Anyone with the link") and returns it, so the
+    page can put it through the same scan / preview / download steps as an uploaded file. The
+    file name comes back in X-File-Name. Nothing is stored or added to history."""
+    try:
+        pdf_bytes, name = await run_in_threadpool(drive_link.fetch_pdf, link)
+    except drive_link.DriveLinkError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"X-File-Name": quote(name), "Access-Control-Expose-Headers": "X-File-Name"},
+    )
 
 
 @app.post("/api/email-editor/scan")
@@ -141,7 +182,8 @@ async def compress_pdf(pdf: UploadFile = File(...), level: str = Form("low"), ta
     if not pdf_bytes.startswith(b"%PDF"):
         raise HTTPException(status_code=400, detail="This file is not a PDF.")
     try:
-        result, info = compress.compress(pdf_bytes, level, target_bytes)
+        # Image-heavy PDFs take several seconds; a worker thread keeps the rest of the engine responsive.
+        result, info = await run_in_threadpool(compress.compress, pdf_bytes, level, target_bytes)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     stem = Path(pdf.filename or "document").stem or "document"
@@ -176,51 +218,84 @@ async def get_close_request():
     return {"now": time.time(), "closeRequestedAt": _close_requested_at}
 
 
+MAX_COMPARE_PDF_PAGES = 40  # the longest sample PO is 16 pages; a text PDF past this is not a purchase order
+COMPARE_TIMEOUT_S = 90  # how long a request waits for a parse; a parser stuck in a worker thread cannot be killed
+
+
+async def _read_limited(upload: UploadFile | None) -> bytes:
+    """The upload's bytes, refusing before the read when the declared size is over the limit and while reading when the
+    body is larger than it said. Reads one byte past the limit, so an oversized file never fills memory."""
+    if upload is None:
+        return b""
+    if upload.size is not None and upload.size > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File is larger than 20 MB.")
+    data = await upload.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File is larger than 20 MB.")
+    return data
+
+
+def _page_count(path: Path) -> int | None:
+    """Pages in the PDF from its page tree (no text is read); None when pypdf cannot open it."""
+    try:
+        from pypdf import PdfReader
+
+        return len(PdfReader(str(path)).pages)
+    except Exception:
+        return None
+
+
+def _check_page_limit(path: Path) -> None:
+    pages = _page_count(path)
+    if pages is not None and pages > MAX_COMPARE_PDF_PAGES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"The PDF has {pages} pages; Compare reads at most {MAX_COMPARE_PDF_PAGES}.",
+        )
+
+
+async def _in_worker(fn, *args):
+    """Runs blocking PDF work off the event loop, so a slow parse cannot stall other requests, and stops waiting for
+    it after COMPARE_TIMEOUT_S. The worker thread itself keeps running until the parser returns."""
+    try:
+        return await asyncio.wait_for(run_in_threadpool(fn, *args), timeout=COMPARE_TIMEOUT_S)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail=f"Reading the PDF took longer than {COMPARE_TIMEOUT_S} seconds. It may be too large or complex.",
+        ) from exc
+
+
+def _detect_from_bytes(pdf_bytes: bytes, json_text: str | None) -> dict:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = None
+        if pdf_bytes.startswith(b"%PDF"):
+            path = Path(tmp) / "upload.pdf"
+            path.write_bytes(pdf_bytes)
+            _check_page_limit(path)
+        return detect.detect(path, json_text)
+
+
 @app.post("/api/compare/detect")
 async def detect_distributor(
     pdf: UploadFile | None = File(None),
     json_file: UploadFile | None = File(None),
 ):
     """Which distributor an uploaded PDF and/or JSON belongs to (either file may be sent alone)."""
-    pdf_bytes = await pdf.read() if pdf is not None else b""
-    json_bytes = await json_file.read() if json_file is not None else b""
-    if len(pdf_bytes) > MAX_UPLOAD_BYTES or len(json_bytes) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File is larger than 20 MB.")
+    pdf_bytes = await _read_limited(pdf)
+    json_bytes = await _read_limited(json_file)
     json_text = json_bytes.decode("utf-8-sig", errors="replace") if json_bytes else None
-    with tempfile.TemporaryDirectory() as tmp:
-        path = None
-        if pdf_bytes.startswith(b"%PDF"):
-            path = Path(tmp) / "upload.pdf"
-            path.write_bytes(pdf_bytes)
-        result = detect.detect(path, json_text)
+    result = await _in_worker(_detect_from_bytes, pdf_bytes, json_text)
     result["name"] = config.DISTRIBUTORS.get(result["slug"]) if result["slug"] else None
     return result
 
 
-@app.post("/api/compare")
-async def compare_pdf_json(
-    pdf: UploadFile = File(...),
-    json_file: UploadFile = File(...),
-    slug: str = Form(""),
-    tolerance: str = Form("0.01"),
-):
-    pdf_bytes = await pdf.read()
-    json_bytes = await json_file.read()
-    if not pdf_bytes or not json_bytes:
-        raise HTTPException(status_code=400, detail="Both a PDF and a JSON file are required.")
-    if len(pdf_bytes) > MAX_UPLOAD_BYTES or len(json_bytes) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File is larger than 20 MB.")
-    if not pdf_bytes.startswith(b"%PDF"):
-        raise HTTPException(status_code=400, detail="The first file is not a PDF.")
-    try:
-        json_text = json_bytes.decode("utf-8-sig")
-        json.loads(json_text)
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=f"The JSON file is not valid JSON: {exc}") from exc
-
+def _parse_for_compare(slug: str | None, pdf_bytes: bytes, json_text: str) -> tuple[str, dict]:
+    """Detects the distributor if none was chosen, then parses the PDF. Blocking: runs in a worker thread."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "upload.pdf"
         path.write_bytes(pdf_bytes)
+        _check_page_limit(path)
         found = detect.detect(path, json_text)
         if not slug:
             slug = found["slug"] or ""
@@ -242,7 +317,7 @@ async def compare_pdf_json(
         if distributors.get(slug) is None:
             raise HTTPException(status_code=400, detail=f"Unknown distributor '{slug}'.")
         try:
-            parsed = extractor.parse_pdf(slug, path, visible_only=True)
+            return slug, extractor.parse_pdf(slug, path, visible_only=True)
         except LookupError as exc:
             raise HTTPException(status_code=501, detail=str(exc)) from exc
         except Exception as exc:  # a parser failing on an unexpected layout
@@ -250,14 +325,69 @@ async def compare_pdf_json(
                 status_code=422,
                 detail=f"Could not read this PDF as a {config.DISTRIBUTORS.get(slug, slug)} purchase order: {exc}",
             ) from exc
+
+
+def _pdf_text(pdf_bytes: bytes) -> str:
+    """The text of every page, for the few Compare values no parser returns. Empty if the PDF can not be read."""
+    import io
+
+    import pdfplumber
+
+    try:
+        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+            return "\n".join((page.extract_text() or "") for page in pdf.pages)
+    except Exception:
+        return ""
+
+
+@app.post("/api/compare")
+async def compare_pdf_json(
+    pdf: UploadFile = File(...),
+    json_file: UploadFile = File(...),
+    slug: str = Form(""),
+    tolerance: str = Form("0.01"),
+):
+    pdf_bytes = await _read_limited(pdf)
+    json_bytes = await _read_limited(json_file)
+    if not pdf_bytes or not json_bytes:
+        raise HTTPException(status_code=400, detail="Both a PDF and a JSON file are required.")
+    if not pdf_bytes.startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="The first file is not a PDF.")
+    try:
+        json_text = json_bytes.decode("utf-8-sig")
+        json.loads(json_text)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"The JSON file is not valid JSON: {exc}") from exc
+
+    slug, parsed = await _in_worker(_parse_for_compare, slug, pdf_bytes, json_text)
     if not parsed.get("line_items"):
         raise HTTPException(
             status_code=422,
             detail="No line items were found in the PDF. It may be a scanned image or a different distributor's layout.",
         )
-    result = compare.compare(parsed, json_text, tolerance)
+    # The parsers fill the edit forms under each distributor's own names; Compare checks the mapping sheet's fields.
+    result = compare.compare(compare_fields.extend(slug, parsed, _pdf_text(pdf_bytes)), json_text, tolerance, distributors.number_format(slug))
     result["distributor"] = {"slug": slug, "name": config.DISTRIBUTORS.get(slug, slug)}
+    data = json.loads(json_text)
+    result["coverage"] = layout_coverage.check(data, slug)
+    # Must fields the PDF parser gave no value for are listed, not left as a bare "only in JSON" or missing.
+    result["header"].extend(layout_coverage.pdf_unchecked_must_fields(result["header"], data, slug))
+    result["summary"]["header_pdf_unchecked"] = sum(
+        1 for row in result["header"] if row.get("side") == layout_coverage.PDF_UNCHECKED)
     return result
+
+
+@app.post("/api/validate-completeness")
+async def validate_completeness(json_file: UploadFile = File(...)):
+    """Checks a PO extraction agent result's meta.completeness block against its own purchase order."""
+    raw = await _read_limited(json_file)
+    if not raw:
+        raise HTTPException(status_code=400, detail="A JSON file is required.")
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"The JSON file is not valid JSON: {exc}") from exc
+    return completeness.validate(data)
 
 
 @app.get("/api/health")
@@ -279,10 +409,15 @@ async def get_distributor_template(slug: str):
         # page, and a BILL_TO_BLOCK text area that starts as the BILL TO text the CRSD template
         # prints on page 1 (the CRSD PDF's BILL TO block follows whatever is typed there).
         if slug == "Networld Corporation":
-            from pdf_engine.generator_networld_crsd import template_bill_to_block
+            from pdf_engine.generator_networld_crsd import legal_terms_text, template_bill_to_block
 
             template["fields"]["crsd"] = ""
             template["fields"]["bill_to_block"] = template_bill_to_block()
+            # The CRSD layout's red "<Networld Corporation> ACCEPTS ALL ADDITIONAL TERMS ..." line,
+            # editable (and empty = nothing printed). Starts as the line built for the template's quote.
+            template["fields"]["contingency_note"] = legal_terms_text(
+                {"quote_number": template["fields"].get("quote_number", "")}
+            )
         # ADN only: the left-to-right order of the Invoice / Delivery / Licensee address blocks.
         # The default is the template's own order, which the generator prints exactly as before.
         if slug == "ADN Distribution GmbH":
@@ -526,6 +661,26 @@ async def search_salesforce_quotes(q: str = "", org: str = config.SALESFORCE_ORG
         raise HTTPException(status_code=400, detail="Search term must be at least 2 characters.")
     try:
         return salesforce_client.search_quotes(q, org=org)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/salesforce/po-cycle-times")
+async def get_po_cycle_times(
+    start: str,
+    end: str,
+    tz: str = "IST",
+    org: str = config.SALESFORCE_ORG_ALIAS,
+    distributor: str = "",
+):
+    org = _resolve_sf_org(org)
+    try:
+        # The sf CLI call blocks for up to a couple of minutes on a big range; keep it off the event loop.
+        return await run_in_threadpool(
+            salesforce_client.fetch_po_cycle_times, start, end, tz=tz, org=org, distributor=distributor
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

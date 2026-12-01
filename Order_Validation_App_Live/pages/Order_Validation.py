@@ -5,6 +5,7 @@ import concurrent.futures
 from datetime import datetime
 import pandas as pd
 
+from status_ui import summary_strip_html
 from theme import apply_theme
 
 from ov.booking_compare import (
@@ -19,6 +20,15 @@ from ov.calc import add_days, add_months, compute_expected_metrics, end_of_month
 from ov.opp_header_checks import opp_header_checks
 from ov.opp_line_checks import opp_line_checks
 from ov.parsing import _clean_sf, _parse_csv_upload, _parse_order_text
+from ov.render import (
+    _copy_buttons_html,
+    render_contract_lineitem_rows,
+    render_ent_rows,
+    render_linked_asset_rows,
+    render_oi_rows,
+    render_quote_line_rows,
+    render_table,
+)
 from ov.report import generate_html_report
 from ov.sf_client import _prefetch_order_data, run_sf_query, verify_sf_org
 from ov.storage import (
@@ -292,242 +302,11 @@ with st.sidebar.expander(f"📜 Run History ({len(st.session_state.run_history)}
 
 
 # ── Helper: color-coded HTML table ───────────────────────────────────────────
-def render_table(df: pd.DataFrame):
-    status_cols = [c for c in df.columns if "Status" in c]
-
-    def row_style(row):
-        combined = " ".join(str(row[c]) for c in status_cols if c in row.index)
-        if "❌" in combined:
-            return "rgba(214,48,49,0.18)", "#ffaaaa"
-        elif "✅" in combined:
-            return "rgba(0,184,148,0.15)", "#7eecd0"
-        else:
-            return "rgba(9,132,227,0.12)", "#90c8f0"
-
-    headers = "".join(
-        f'<th style="padding:8px 12px; background:#0a1628; color:#a8d4f0; font-size:0.75rem;'
-        f' text-transform:uppercase; letter-spacing:0.5px; white-space:nowrap;">{col}</th>'
-        for col in df.columns
-    )
-    body_rows = []
-    for _, row in df.iterrows():
-        bg, fg = row_style(row)
-        cells = "".join(
-            f'<td style="padding:7px 12px; border-bottom:1px solid rgba(255,255,255,0.07); color:{fg}; font-size:0.84rem;">{row[col]}</td>'
-            for col in df.columns
-        )
-        body_rows.append(f'<tr style="background:{bg};">{cells}</tr>')
-
-    st.markdown(
-        '<div style="overflow-x:auto; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,0.3); margin-bottom:1rem; background:#0d1b2a;">'
-        '<table style="width:100%; border-collapse:collapse; font-family:Inter,sans-serif;">'
-        f'<thead><tr>{headers}</tr></thead>'
-        f'<tbody>{"".join(body_rows)}</tbody>'
-        '</table></div>',
-        unsafe_allow_html=True,
-    )
-
 # ── Helper: OI rows with collapsible groups ───────────────────────────────────
-def render_oi_rows(rows):
-    _collapsible = ("Product Name Match", "Payment Options Match", "Subscription Term Match", "Support Start Date", "Support End Date", "UnitPrice × Quantity", "SerialNumber vs Quantity", "Segment Label", "Quarter", "Upgraded From", "MSP Pay Go Fulfillment")
-    pn_rows    = [r for r in rows if r["Validation"].startswith("Product Name Match")]
-    po_rows    = [r for r in rows if r["Validation"].startswith("Payment Options Match")]
-    st_rows    = [r for r in rows if r["Validation"].startswith("Subscription Term Match")]
-    ss_rows    = [r for r in rows if r["Validation"].startswith("Support Start Date")]
-    se_rows    = [r for r in rows if r["Validation"].startswith("Support End Date")]
-    tp_rows    = [r for r in rows if r["Validation"].startswith("UnitPrice × Quantity")]
-    sn_rows    = [r for r in rows if r["Validation"].startswith("SerialNumber vs Quantity")]
-    sl_rows    = [r for r in rows if r["Validation"].startswith("Segment Label")]
-    qtr_rows   = [r for r in rows if r["Validation"].startswith("Quarter")]
-    uf_rows    = [r for r in rows if r["Validation"].startswith("Upgraded From")]
-    pg_rows    = [r for r in rows if r["Validation"].startswith("MSP Pay Go Fulfillment")]
-    other_rows = [r for r in rows if not r["Validation"].startswith(_collapsible)]
-
-    if other_rows:
-        render_table(pd.DataFrame(other_rows))
-
-    if pn_rows:
-        pn_pass = sum(1 for r in pn_rows if "✅" in r["Status"])
-        pn_fail = sum(1 for r in pn_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {pn_pass} passed" if pn_pass else "") + (f" · ❌ {pn_fail} failed" if pn_fail else "")
-        with st.expander(f"Product Name Match — {len(pn_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(pn_rows))
-
-    if po_rows:
-        po_pass = sum(1 for r in po_rows if "✅" in r["Status"])
-        po_fail = sum(1 for r in po_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {po_pass} passed" if po_pass else "") + (f" · ❌ {po_fail} failed" if po_fail else "")
-        with st.expander(f"Payment Options Match — {len(po_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(po_rows))
-
-    if st_rows:
-        st_pass = sum(1 for r in st_rows if "✅" in r["Status"])
-        st_fail = sum(1 for r in st_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {st_pass} passed" if st_pass else "") + (f" · ❌ {st_fail} failed" if st_fail else "")
-        with st.expander(f"Subscription Term Match — {len(st_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(st_rows))
-
-    if sl_rows:
-        sl_pass = sum(1 for r in sl_rows if "✅" in r["Status"])
-        sl_fail = sum(1 for r in sl_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {sl_pass} passed" if sl_pass else "") + (f" · ❌ {sl_fail} failed" if sl_fail else "")
-        with st.expander(f"Segment Label — {len(sl_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(sl_rows))
-
-    if qtr_rows:
-        qtr_pass = sum(1 for r in qtr_rows if "✅" in r["Status"])
-        qtr_fail = sum(1 for r in qtr_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {qtr_pass} passed" if qtr_pass else "") + (f" · ❌ {qtr_fail} failed" if qtr_fail else "")
-        with st.expander(f"Quarter — {len(qtr_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(qtr_rows))
-
-    if ss_rows:
-        ss_pass = sum(1 for r in ss_rows if "✅" in r["Status"])
-        ss_fail = sum(1 for r in ss_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {ss_pass} passed" if ss_pass else "") + (f" · ❌ {ss_fail} failed" if ss_fail else "")
-        with st.expander(f"Support Start Date — {len(ss_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(ss_rows))
-
-    if se_rows:
-        se_pass = sum(1 for r in se_rows if "✅" in r["Status"])
-        se_fail = sum(1 for r in se_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {se_pass} passed" if se_pass else "") + (f" · ❌ {se_fail} failed" if se_fail else "")
-        with st.expander(f"Support End Date — {len(se_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(se_rows))
-
-    if tp_rows:
-        tp_pass = sum(1 for r in tp_rows if "✅" in r["Status"])
-        tp_fail = sum(1 for r in tp_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {tp_pass} passed" if tp_pass else "") + (f" · ❌ {tp_fail} failed" if tp_fail else "")
-        with st.expander(f"UnitPrice × Quantity = TotalPrice — {len(tp_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(tp_rows))
-
-    if sn_rows:
-        sn_pass = sum(1 for r in sn_rows if "✅" in r["Status"])
-        sn_fail = sum(1 for r in sn_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {sn_pass} passed" if sn_pass else "") + (f" · ❌ {sn_fail} failed" if sn_fail else "")
-        with st.expander(f"SerialNumber vs Quantity — {len(sn_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(sn_rows))
-
-    if uf_rows:
-        uf_pass = sum(1 for r in uf_rows if "✅" in r["Status"])
-        uf_fail = sum(1 for r in uf_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {uf_pass} passed" if uf_pass else "") + (f" · ❌ {uf_fail} failed" if uf_fail else "")
-        with st.expander(f"Upgraded From (Replaced From) — {len(uf_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(uf_rows))
-
-    if pg_rows:
-        pg_pass = sum(1 for r in pg_rows if "✅" in r["Status"])
-        pg_fail = sum(1 for r in pg_rows if "❌" in r["Status"])
-        badge = (f" · ✅ {pg_pass} passed" if pg_pass else "") + (f" · ❌ {pg_fail} failed" if pg_fail else "")
-        with st.expander(f"MSP Pay Go Fulfillment — {len(pg_rows)} line item(s){badge}", expanded=False):
-            render_table(pd.DataFrame(pg_rows))
-
 # ── Helper: Entitlement rows grouped by validation type ──────────────────────
-def render_ent_rows(rows):
-    _groups = [
-        ("SubType",           "SubType"),
-        ("Product",           "Product"),
-        ("Base Product",      "Base Product"),
-        ("Subscription Term", "Subscription Term"),
-        ("Quantity",          "Quantity"),
-        ("MFG Ent SubType",       "MFG Ent SubType"),
-        ("MFG Ent BaseProductName", "MFG Ent BaseProductName"),
-    ]
-    for prefix, label in _groups:
-        grp = [r for r in rows if r["Validation"].startswith(prefix)]
-        if not grp:
-            continue
-        grp_pass = sum(1 for r in grp if "✅" in r["Status"])
-        grp_fail = sum(1 for r in grp if "❌" in r["Status"])
-        badge = (f" · ✅ {grp_pass} passed" if grp_pass else "") + (f" · ❌ {grp_fail} failed" if grp_fail else "")
-        with st.expander(f"{label} — {len(grp)} entitlement(s){badge}", expanded=False):
-            render_table(pd.DataFrame(grp))
-
 # ── Helper: Scale_Entitlement__c (LinkedAssets) rows grouped by validation type ──
-def render_linked_asset_rows(rows):
-    _groups = [
-        ("Asset Presence",             "Asset Presence"),
-        ("Order Product Presence",     "Order Product Presence"),
-        ("Entitlement Type",           "Entitlement Type"),
-        ("Contract Line Item Match",   "Contract Line Item Match"),
-        ("Type Sub-Type",              "Type Sub-Type"),
-        ("RequiredByLineItem Sync",    "RequiredByLineItem Sync"),
-        ("Renewal Category",           "Renewal Category"),
-        ("Status",                     "Status"),
-    ]
-    for prefix, label in _groups:
-        grp = [r for r in rows if r["Validation"].startswith(prefix)]
-        if not grp:
-            continue
-        grp_pass = sum(1 for r in grp if "✅" in r["Status"])
-        grp_fail = sum(1 for r in grp if "❌" in r["Status"])
-        badge = (f" · ✅ {grp_pass} passed" if grp_pass else "") + (f" · ❌ {grp_fail} failed" if grp_fail else "")
-        with st.expander(f"{label} — {len(grp)} record(s){badge}", expanded=False):
-            render_table(pd.DataFrame(grp))
-
 # ── Helper: ContractLineItem rows grouped by validation type ──
-def render_contract_lineitem_rows(rows):
-    _groups = [
-        ("Order Product Link",    "Order Product Link"),
-        ("Service Contract Link", "Service Contract Link"),
-        ("Quantity Match",        "Quantity Match"),
-        ("Product Match",         "Product Match"),
-        ("Start Date Match",      "Start Date Match"),
-        ("End Date Match",        "End Date Match"),
-        ("TPH Fields Sync",             "TPH Fields Sync"),
-        ("POT Parent Source Match",     "POT Parent Source Match"),
-        ("POT Parent List Price Match", "POT Parent List Price Match"),
-        ("AMER FED Exception Match",    "AMER FED Exception Match"),
-        ("Max Commit Consistency",      "Max Commit Consistency"),
-        ("Resync Flag",                 "Resync Flag"),
-    ]
-    for prefix, label in _groups:
-        grp = [r for r in rows if r["Validation"].startswith(prefix)]
-        if not grp:
-            continue
-        grp_pass = sum(1 for r in grp if "✅" in r["Status"])
-        grp_fail = sum(1 for r in grp if "❌" in r["Status"])
-        badge = (f" · ✅ {grp_pass} passed" if grp_pass else "") + (f" · ❌ {grp_fail} failed" if grp_fail else "")
-        with st.expander(f"{label} — {len(grp)} lineitem(s){badge}", expanded=False):
-            render_table(pd.DataFrame(grp))
-
 # ── Helper: QuoteLine rows grouped by validation type ──────────────────────
-def render_quote_line_rows(rows):
-    _groups = [
-        ("Term-Price Consistency",    "Term-Price Consistency (Fixed Price)"),
-        ("Additional Discount Formula", "Additional Discount Formula"),
-        ("Net vs Regular Price Sanity", "Net vs Regular Price Sanity"),
-        ("Discount % Consistency",      "Discount % Consistency"),
-    ]
-    for prefix, label in _groups:
-        grp = [r for r in rows if r["Validation"].startswith(prefix)]
-        if not grp:
-            continue
-        grp_pass = sum(1 for r in grp if "✅" in r["Status"])
-        grp_fail = sum(1 for r in grp if "❌" in r["Status"])
-        badge = (f" · ✅ {grp_pass} passed" if grp_pass else "") + (f" · ❌ {grp_fail} failed" if grp_fail else "")
-        with st.expander(f"{label} — {len(grp)} line(s){badge}", expanded=False):
-            render_table(pd.DataFrame(grp))
-
-def _copy_buttons_html(fail_rows: list):
-    """Render all copy buttons for fail rows in one HTML block."""
-    btns = ""
-    for _row in fail_rows:
-        txt = (
-            f"{_row.get('Validation','')} | Expected: {_row.get('Expected','')} | Actual: {_row.get('Actual','')}"
-        ).replace("'", "\\'").replace('"', '&quot;')
-        btns += (
-            f'<button onclick="navigator.clipboard.writeText(\'{txt}\')" '
-            f'style="background:rgba(30,58,95,0.8);border:1px solid rgba(100,150,200,0.4);'
-            f'color:#c8ddf0;padding:3px 12px;border-radius:5px;cursor:pointer;'
-            f'font-size:0.76rem;margin:2px 4px;display:inline-block;" '
-            f'title="Copy this failure">📋 {_row.get("Validation","")[:50]}</button>'
-        )
-    if btns:
-        import streamlit.components.v1 as stc
-        stc.html(f'<div style="margin-bottom:8px;">{btns}</div>', height=max(40, 34 * ((len(fail_rows) + 3) // 4)))
-
 # ── Booking Header / Booking Lineitems — ported from Bookings-metrics-comparision skill ────
 
 
@@ -3606,30 +3385,10 @@ if validate_btn and _merged:
 
                                 st.caption(f"Quote: {quote_name}")
 
-                                st.markdown(f"""
-                                <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{len(qh_pass_rows) + len(qh_fail_rows)}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#00b894;">{len(qh_pass_rows)}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#d63031;">{len(qh_fail_rows)}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#0984e3;">{len(qh_info_rows)}</div>
-                                    </div>
-                                </div>
-                                """, unsafe_allow_html=True)
+                                st.markdown(
+                                    summary_strip_html(len(qh_pass_rows) + len(qh_fail_rows), len(qh_pass_rows), len(qh_fail_rows), len(qh_info_rows)),
+                                    unsafe_allow_html=True,
+                                )
 
                                 if qh_info_rows:
                                     _qh_det_col1, _qh_det_col2 = st.columns([3, 1])
@@ -3670,30 +3429,10 @@ if validate_btn and _merged:
 
                                 st.caption(f"Quote: {quote_name} — {len(_ql_records)} Quote Line(s)")
 
-                                st.markdown(f"""
-                                <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{len(ql_pass_rows) + len(ql_fail_rows)}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#00b894;">{len(ql_pass_rows)}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#d63031;">{len(ql_fail_rows)}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#0984e3;">{len(ql_info_rows)}</div>
-                                    </div>
-                                </div>
-                                """, unsafe_allow_html=True)
+                                st.markdown(
+                                    summary_strip_html(len(ql_pass_rows) + len(ql_fail_rows), len(ql_pass_rows), len(ql_fail_rows), len(ql_info_rows)),
+                                    unsafe_allow_html=True,
+                                )
 
                                 with st.expander(f"✅ Passed — {len(ql_pass_rows)} validation(s)", expanded=True):
                                     if ql_pass_rows:
@@ -3747,30 +3486,10 @@ if validate_btn and _merged:
 
                             st.caption(f"Opportunity: {record.get('Opportunity', {}).get('Name') or '—'}")
 
-                            st.markdown(f"""
-                            <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{len(oh_pass_rows) + len(oh_fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#00b894;">{len(oh_pass_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#d63031;">{len(oh_fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#0984e3;">{len(oh_info_rows)}</div>
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
+                            st.markdown(
+                                summary_strip_html(len(oh_pass_rows) + len(oh_fail_rows), len(oh_pass_rows), len(oh_fail_rows), len(oh_info_rows)),
+                                unsafe_allow_html=True,
+                            )
 
                             if oh_info_rows:
                                 with st.expander(f"ℹ️ Not triggered / reference — {len(oh_info_rows)} row(s)", expanded=False):
@@ -3798,30 +3517,10 @@ if validate_btn and _merged:
                             st.caption(f"Opportunity: {record.get('Opportunity', {}).get('Name') or '—'} "
                                        f"| {len(_opp_line_records or [])} line item(s)")
 
-                            st.markdown(f"""
-                            <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{len(ol_pass_rows) + len(ol_fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#00b894;">{len(ol_pass_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#d63031;">{len(ol_fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#0984e3;">{len(ol_info_rows)}</div>
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
+                            st.markdown(
+                                summary_strip_html(len(ol_pass_rows) + len(ol_fail_rows), len(ol_pass_rows), len(ol_fail_rows), len(ol_info_rows)),
+                                unsafe_allow_html=True,
+                            )
 
                             if ol_info_rows:
                                 with st.expander(f"ℹ️ Not triggered / reference — {len(ol_info_rows)} row(s)", expanded=False):
@@ -3848,30 +3547,10 @@ if validate_btn and _merged:
                                 else:
                                     st.caption("No info rows.")
 
-                            st.markdown(f"""
-                            <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{len(pass_rows) + len(fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#00b894;">{len(pass_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#d63031;">{len(fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#0984e3;">{len(info_rows)}</div>
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
+                            st.markdown(
+                                summary_strip_html(len(pass_rows) + len(fail_rows), len(pass_rows), len(fail_rows), len(info_rows)),
+                                unsafe_allow_html=True,
+                            )
 
                             with st.expander(f"✅ Passed — {len(pass_rows)} validation(s)", expanded=True):
                                 if pass_rows:
@@ -3897,30 +3576,10 @@ if validate_btn and _merged:
                             if _skipped_check_nums:
                                 oi_fail_rows = [r for r in oi_fail_rows if r["#"] not in _skipped_check_nums]
 
-                            st.markdown(f"""
-                            <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{len(oi_pass_rows) + len(oi_fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#00b894;">{len(oi_pass_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#d63031;">{len(oi_fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#0984e3;">{len(oi_info_rows)}</div>
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
+                            st.markdown(
+                                summary_strip_html(len(oi_pass_rows) + len(oi_fail_rows), len(oi_pass_rows), len(oi_fail_rows), len(oi_info_rows)),
+                                unsafe_allow_html=True,
+                            )
 
                             if oi_info_rows:
                                 _oi_det_col1, _oi_det_col2 = st.columns([3, 1])
@@ -3950,30 +3609,10 @@ if validate_btn and _merged:
 
                     if scope_header:
                         with _tab_map["metrics"]:
-                            st.markdown(f"""
-                            <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{len(metrics_pass_rows) + len(metrics_fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#00b894;">{len(metrics_pass_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#d63031;">{len(metrics_fail_rows)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#0984e3;">{len(metrics_info_rows)}</div>
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
+                            st.markdown(
+                                summary_strip_html(len(metrics_pass_rows) + len(metrics_fail_rows), len(metrics_pass_rows), len(metrics_fail_rows), len(metrics_info_rows)),
+                                unsafe_allow_html=True,
+                            )
 
                             with st.expander(f"✅ Passed — {len(metrics_pass_rows)} validation(s)", expanded=True):
                                 if metrics_pass_rows:
@@ -4028,30 +3667,10 @@ if validate_btn and _merged:
                             _bkh_fail = renumber([r for r in _bkh_rows if r["Status"].startswith("❌")])
                             _bkh_info = renumber([r for r in _bkh_rows if r["Status"].startswith("ℹ️")])
 
-                            st.markdown(f"""
-                            <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{len(_bkh_pass) + len(_bkh_fail)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#00b894;">{len(_bkh_pass)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#d63031;">{len(_bkh_fail)}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info/NA ℹ️</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#0984e3;">{len(_bkh_info)}</div>
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
+                            st.markdown(
+                                summary_strip_html(len(_bkh_pass) + len(_bkh_fail), len(_bkh_pass), len(_bkh_fail), len(_bkh_info), info_label="Info/NA"),
+                                unsafe_allow_html=True,
+                            )
 
                             with st.expander(f"✅ Passed — {len(_bkh_pass)} validation(s)", expanded=True):
                                 if _bkh_pass:
@@ -4103,30 +3722,10 @@ if validate_btn and _merged:
                                 _bli_sections.append((_bli_name, _bli_type, _bli_rows, _bli_pass, _bli_fail))
                                 _bkli_all_rows.extend(_bli_rows)
 
-                            st.markdown(f"""
-                            <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{_bkli_pass_tot + _bkli_fail_tot}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#00b894;">{_bkli_pass_tot}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#d63031;">{_bkli_fail_tot}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info/NA ℹ️</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#0984e3;">{_bkli_info_tot}</div>
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
+                            st.markdown(
+                                summary_strip_html(_bkli_pass_tot + _bkli_fail_tot, _bkli_pass_tot, _bkli_fail_tot, _bkli_info_tot, info_label="Info/NA"),
+                                unsafe_allow_html=True,
+                            )
 
                             for _bli_name, _bli_type, _bli_rows, _bli_pass, _bli_fail in _bli_sections:
                                 with st.expander(
@@ -4160,30 +3759,10 @@ if validate_btn and _merged:
                             _combined_fail  = len(_cli_link_fail_rows) + len(_cli_field_fail_rows)
 
                             st.markdown("#### 🔗 OrderItem → Contract Line Item Link")
-                            st.markdown(f"""
-                            <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{_combined_total}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#00b894;">{_combined_pass}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#d63031;">{_combined_fail}</div>
-                                </div>
-                                <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                            box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                    <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                    <div style="font-size:2rem; font-weight:700; color:#0984e3;">{_cli_field_info}</div>
-                                </div>
-                            </div>
-                            """, unsafe_allow_html=True)
+                            st.markdown(
+                                summary_strip_html(_combined_total, _combined_pass, _combined_fail, _cli_field_info),
+                                unsafe_allow_html=True,
+                            )
 
                             with st.expander(f"✅ Passed — {_combined_pass} validation(s)", expanded=True):
                                 if _cli_link_pass_rows:
@@ -4280,30 +3859,10 @@ if validate_btn and _merged:
                                 _ent_fail  = len(_ent_fail_actual)
                                 _ent_info  = sum(1 for r in _ent_rows_disp if r["Status"].startswith("ℹ️"))
                                 _ent_total = _ent_pass + _ent_fail
-                                st.markdown(f"""
-                                <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{_ent_total}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#00b894;">{_ent_pass}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#d63031;">{_ent_fail}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#0984e3;">{_ent_info}</div>
-                                    </div>
-                                </div>
-                                """, unsafe_allow_html=True)
+                                st.markdown(
+                                    summary_strip_html(_ent_total, _ent_pass, _ent_fail, _ent_info),
+                                    unsafe_allow_html=True,
+                                )
                                 with st.expander(f"✅ Passed — {_ent_pass} validation(s)", expanded=True):
                                     _pass_rows = [r for r in _ent_rows_disp if r["Status"].startswith("✅")]
                                     if _pass_rows:
@@ -4362,30 +3921,10 @@ if validate_btn and _merged:
                                 _scale_fail  = len(_scale_fail_actual)
                                 _scale_info  = sum(1 for r in _scale_rows_disp if r["Status"].startswith("ℹ️"))
                                 _scale_total = _scale_pass + _scale_fail
-                                st.markdown(f"""
-                                <div style="display:flex; gap:1rem; margin-bottom:1.2rem;">
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0f3460;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Total Checks</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#1a1a2e;">{_scale_total}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #00b894;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Passed ✅</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#00b894;">{_scale_pass}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #d63031;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Failed ❌</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#d63031;">{_scale_fail}</div>
-                                    </div>
-                                    <div style="flex:1; background:#fff; border-radius:10px; padding:1rem 1.2rem;
-                                                box-shadow:0 2px 8px rgba(0,0,0,0.07); border-left:4px solid #0984e3;">
-                                        <div style="font-size:0.75rem; color:#5a6a7a; font-weight:600; text-transform:uppercase; letter-spacing:0.5px;">Info ℹ️</div>
-                                        <div style="font-size:2rem; font-weight:700; color:#0984e3;">{_scale_info}</div>
-                                    </div>
-                                </div>
-                                """, unsafe_allow_html=True)
+                                st.markdown(
+                                    summary_strip_html(_scale_total, _scale_pass, _scale_fail, _scale_info),
+                                    unsafe_allow_html=True,
+                                )
                                 with st.expander(f"✅ Passed — {_scale_pass} validation(s)", expanded=True):
                                     _scale_pass_rows = [r for r in _scale_rows_disp if r["Status"].startswith("✅")]
                                     if _scale_pass_rows:

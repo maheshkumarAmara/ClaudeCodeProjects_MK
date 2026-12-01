@@ -1,12 +1,6 @@
-// Distributors hidden from the main page's dropdown (kept in the API); same list as script.js.
-const HIDDEN_DISTRIBUTOR_SLUGS = new Set([
-    "pt-synnex-metrodata-indonesia",
-    "pt-ecs-indo-jaya",
-    "hcl",
-    "exclusive-networks-turkey",
-    "exclusive-networks-south-africa",
-    "arrow-ecs-sau",
-]);
+// Distributors left out of this page's dropdown: "hcl" is a legacy placeholder with no parser (HCL America, Inc.
+// is the one to use). Every other slug is listed, hidden or not on the main page, because Compare only needs a parser.
+const HIDDEN_DISTRIBUTOR_SLUGS = new Set(["hcl"]);
 
 const FIELD_COLUMNS = ["qty", "unit_cost", "terms", "amount"];
 const FIELD_LABELS = { qty: "Quantity", unit_cost: "Unit price", terms: "Term", amount: "Amount" };
@@ -18,6 +12,12 @@ const STATUS_LABELS = {
 };
 
 let lastResult = null;
+// Header statuses. pdf_unchecked is a Must field the PDF parser returned no value for: it could not be checked.
+const HEADER_STATUS_LABELS = {
+    match: "Match", mismatch: "Mismatch", only_pdf: "Only in PDF", only_json: "Only in JSON",
+    pdf_unchecked: "Must - not checked in PDF",
+};
+
 let activeFilter = "all";
 
 function showMessage(text, isError) {
@@ -122,6 +122,7 @@ function renderHeaderSummary(summary, header) {
     const matched = compared.filter((row) => row.match).length;
     const onlyPdf = header.filter((row) => headerStatus(row) === "only_pdf").length;
     const onlyJson = header.filter((row) => headerStatus(row) === "only_json").length;
+    const unchecked = header.filter((row) => headerStatus(row) === "pdf_unchecked").length;
     document.getElementById("cmp-header-count").textContent =
         header.length ? `(${matched} of ${compared.length} compared fields matched)` : "";
     renderStats("cmp-header-summary", [
@@ -130,6 +131,7 @@ function renderHeaderSummary(summary, header) {
         ["Mismatches", compared.length - matched, compared.length - matched ? "bad" : "good"],
         ["Only in PDF", onlyPdf, onlyPdf ? "warn" : "good"],
         ["Only in JSON / empty", onlyJson, onlyJson ? "warn" : "good"],
+        ["Must - not checked in PDF", unchecked, unchecked ? "bad" : "good"],
     ]);
 }
 
@@ -288,10 +290,111 @@ function renderHeader(header) {
         tr.appendChild(el("td", badCell, row.pdf || (state === "only_json" ? "—" : "")));
         tr.appendChild(el("td", badCell, row.json || (state === "only_json" ? "(empty)" : "—")));
         const status = el("td");
-        const badgeText = { match: "Match", mismatch: "Mismatch", only_pdf: "Only in PDF", only_json: "Only in JSON" }[state];
+        const badgeText = HEADER_STATUS_LABELS[state];
         status.appendChild(el("span", `compare-badge ${state}`, badgeText));
         tr.appendChild(status);
         tr.appendChild(commentCell(row.comment ? [row.comment] : []));
+        body.appendChild(tr);
+    }
+}
+
+// Checksum: do the PDF's own lines add up to the total it prints? The JSON's line sum is shown beside it.
+// The card is hidden when the PDF prints no subtotal or total (nothing to check against).
+function renderChecksum(checksum) {
+    const card = document.getElementById("cmp-checksum-card");
+    const note = document.getElementById("cmp-checksum-note");
+    note.hidden = true;
+    if (!checksum) {
+        card.hidden = true;
+        return;
+    }
+    card.hidden = false;
+    document.getElementById("cmp-checksum-count").textContent =
+        checksum.ok ? "(the PDF's lines add up)" : "(the PDF's lines do not add up)";
+    if (checksum.comment) {
+        note.textContent = checksum.comment;
+        note.hidden = false;
+    }
+    renderStats("cmp-checksum-summary", [
+        [`PDF printed ${checksum.basis}`, checksum.expected, ""],
+        ["PDF lines add up to", checksum.pdf_line_sum, checksum.ok ? "good" : "bad"],
+        ["PDF gap", checksum.gap, checksum.ok ? "good" : "bad"],
+        ["JSON lines add up to", checksum.json_line_sum, checksum.json_ok ? "good" : "warn"],
+        ["JSON gap", checksum.json_gap, checksum.json_ok ? "good" : "warn"],
+    ]);
+}
+
+// Layout coverage: the fields this distributor's layout should fill, checked against the JSON.
+// Missed Must fields are errors; empty Optional ones, unexpected fields and line gaps are warnings.
+function renderCoverage(coverage) {
+    const card = document.getElementById("cmp-coverage-card");
+    const body = document.getElementById("cmp-coverage-body");
+    const note = document.getElementById("cmp-coverage-note");
+    body.innerHTML = "";
+    note.hidden = true;
+    if (!coverage) {
+        card.hidden = true;
+        return;
+    }
+    card.hidden = false;
+    if (!coverage.available) {
+        document.getElementById("cmp-coverage-count").textContent = "";
+        document.getElementById("cmp-coverage-summary").innerHTML = "";
+        const tr = el("tr");
+        const td = el("td", "compare-empty", coverage.reason || "No layout coverage is available for this distributor.");
+        td.colSpan = 4;
+        tr.appendChild(td);
+        body.appendChild(tr);
+        return;
+    }
+    const missed = coverage.missed.filter((row) => row.severity === "missed");
+    const optional = coverage.missed.filter((row) => row.severity !== "missed");
+    document.getElementById("cmp-coverage-count").textContent =
+        `(${coverage.layout_name} · ${coverage.status} · ${coverage.filled} of ${coverage.expected} expected fields filled)`;
+    if (coverage.note) {
+        note.textContent = coverage.note;
+        note.hidden = false;
+    }
+    renderStats("cmp-coverage-summary", [
+        [`Expected fields (${coverage.header_expected} header + ${coverage.line_expected} line-item)`, coverage.expected, ""],
+        [`Filled (${coverage.header_filled} header + ${coverage.line_filled} line-item)`, coverage.filled, "good"],
+        ["Missed (required)", missed.length, missed.length ? "bad" : "good"],
+        ["Empty (optional)", optional.length, optional.length ? "warn" : "good"],
+        ["Unexpected", coverage.unexpected.length, coverage.unexpected.length ? "warn" : "good"],
+        ["Line gaps", coverage.line_gaps.length, coverage.line_gaps.length ? "bad" : "good"],
+    ]);
+
+    const addRow = (field, requirement, badge, badgeClass, comment) => {
+        const tr = el("tr");
+        tr.appendChild(el("td", "", field));
+        const reqCell = el("td");
+        if (requirement) {
+            reqCell.appendChild(el("span", `compare-req ${requirement.toLowerCase().replace(/\s+/g, "-")}`, requirement));
+        } else {
+            reqCell.textContent = "—";
+        }
+        tr.appendChild(reqCell);
+        const result = el("td");
+        result.appendChild(el("span", `compare-badge ${badgeClass}`, badge));
+        tr.appendChild(result);
+        tr.appendChild(commentCell(comment ? [comment] : []));
+        body.appendChild(tr);
+    };
+    for (const row of coverage.missed) {
+        const isError = row.severity === "missed";
+        addRow(row.field, row.requirement, isError ? "Missed" : "Empty", isError ? "mismatch" : "only_json", row.comment);
+    }
+    for (const row of coverage.unexpected) {
+        addRow(row.field, "", "Unexpected", "only_json", `${row.comment} Value: ${row.value}`);
+    }
+    for (const gap of coverage.line_gaps) {
+        addRow(`Line ${gap.line}${gap.sku ? " (" + gap.sku + ")" : ""}: ${gap.field}`, "", "Line gap", "mismatch", gap.comment);
+    }
+    if (!body.children.length) {
+        const tr = el("tr");
+        const td = el("td", "compare-empty", "Every field this layout maps is filled in the JSON.");
+        td.colSpan = 4;
+        tr.appendChild(td);
         body.appendChild(tr);
     }
 }
@@ -320,7 +423,7 @@ function downloadCsv() {
         rows.push([]);
         rows.push(["Header field", "Status", "Requirement", "Stage PO field", "PDF value", "JSON value", "", "Comments"]);
         for (const row of lastResult.header) {
-            const status = { match: "Match", mismatch: "Mismatch", only_pdf: "Only in PDF", only_json: "Only in JSON" }[headerStatus(row)];
+            const status = HEADER_STATUS_LABELS[headerStatus(row)];
             rows.push([row.field, status, row.mapping ? row.mapping.requirement : "", stageFieldText(row.mapping),
                 row.pdf, row.json, "", row.comment || ""]);
         }
@@ -364,6 +467,8 @@ async function runCompare() {
             b.classList.toggle("active", b.dataset.filter === "all");
         }
         renderLineMapping(body.line_mapping);
+        renderCoverage(body.coverage);
+        renderChecksum(body.checksum);
         renderHeaderSummary(body.summary, body.header);
         renderHeader(body.header);
         renderLineSummary(body.summary);

@@ -18,6 +18,7 @@ const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const { spawn, execSync } = require('child_process');
+const { isPageLoad, startingPage } = require('./gateway_page');
 
 const PROJECT_DIR = __dirname;
 const GATEWAY_PORT = parseInt(process.env.GATEWAY_PORT || '8501', 10);
@@ -44,8 +45,21 @@ const state = {
   backendProc: null,
   lastActivity: Date.now(),
   openConnections: 0,
+  startError: null,   // why the last start failed, shown on the "Starting…" page; cleared when a start succeeds
 };
 let startingPromise = null;
+
+// True when something is listening on the backend port right now. state.backendProc is set as soon as launch.sh is
+// spawned, which is before Streamlit is up, so it cannot tell "ready" from "still starting".
+function isBackendUp() {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: '127.0.0.1', port: BACKEND_PORT });
+    sock.setTimeout(500);
+    sock.on('connect', () => { sock.destroy(); resolve(true); });
+    sock.on('timeout', () => { sock.destroy(); resolve(false); });
+    sock.on('error', () => { sock.destroy(); resolve(false); });
+  });
+}
 
 function waitForPort(port, timeoutMs) {
   const start = Date.now();
@@ -82,9 +96,11 @@ function startBackend() {
     if (state.backendProc === child) state.backendProc = null;
   });
   return waitForPort(BACKEND_PORT, STARTUP_TIMEOUT_MS).then(() => {
+    state.startError = null;
     log(`Backend is up on port ${BACKEND_PORT}.`);
   }).catch((err) => {
     log(`Backend failed to come up: ${err.message}`);
+    state.startError = err.message;
     state.backendProc = null;
     throw err;
   });
@@ -133,8 +149,28 @@ function proxyHttp(req, res) {
   req.pipe(proxyReq);
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   state.lastActivity = Date.now();
+
+  // Polled by the "Starting…" page. It only reports; it never starts the backend. Starting is done by a page load
+  // (below), so a start that keeps failing is retried when a person reloads or presses "Try again", not once a second.
+  if (req.url === '/__gateway/ready') {
+    const ready = await isBackendUp();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ready, failed: !ready && !!state.startError && !startingPromise, error: state.startError }));
+    return;
+  }
+
+  // A person opening the app while it is not running gets a "Starting…" page at once, instead of a tab that
+  // spins until Streamlit is up. Streamlit's own requests and anything that is not a page load are proxied as before.
+  if (isPageLoad(req) && !(await isBackendUp())) {
+    state.startError = null;   // a new page load is a new attempt
+    ensureBackend().catch(() => { /* reported through startError */ });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(startingPage(req.url));
+    return;
+  }
+
   ensureBackend()
     .then(() => proxyHttp(req, res))
     .catch((err) => {

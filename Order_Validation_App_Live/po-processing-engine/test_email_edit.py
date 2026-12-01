@@ -194,6 +194,64 @@ def test_page_is_served():
     assert "Email Editor" in res.text
 
 
+def test_page_takes_several_pdfs_and_has_the_batch_controls():
+    page = client.get("/email-editor").text
+
+    assert 'id="ee-file"' in page and " multiple " in page  # the picker accepts many files
+    for control in ("ee-files-body", "ee-generate", "ee-download-all", "ee-clear", "ee-preview-name"):
+        assert f'id="{control}"' in page, control
+
+
+def _other_po_pdf() -> bytes:
+    """A second PDF that shares one address with _po_pdf and has one of its own."""
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=(612, 792))
+    pdf.setFont("Helvetica", 11)
+    pdf.drawString(72, 720, "PURCHASE ORDER 4500999")
+    pdf.drawString(72, 700, f"Contact: {SALES}")
+    pdf.drawString(72, 680, "Ship notices to shipping@distributor.example")
+    pdf.save()
+    return buffer.getvalue()
+
+
+def test_one_edit_applies_to_each_pdf_that_has_the_address():
+    # What the page does for a batch: scan every PDF, then send each PDF only the edits for its own addresses.
+    pdfs = {"one.pdf": _po_pdf(), "two.pdf": _other_po_pdf()}
+    found = {}
+    for name, data in pdfs.items():
+        res = client.post("/api/email-editor/scan", files={"pdf": (name, data, "application/pdf")})
+        found[name] = {e["address"] for e in res.json()["emails"]}
+    assert found["one.pdf"] == {SALES, BILLING}
+    assert found["two.pdf"] == {SALES, "shipping@distributor.example"}
+
+    shared = {SALES: "new.sales@example.test", BILLING: "new.billing@example.test"}
+    for name, data in pdfs.items():
+        mine = {old: new for old, new in shared.items() if old in found[name]}
+        res = client.post("/api/email-editor/apply", files={"pdf": (name, data, "application/pdf")},
+                          data={"mapping": json.dumps(mine)})
+        assert res.status_code == 200
+        text = "".join(_text(res.content))
+        assert SALES not in text and "new.sales@example.test" in text
+    # the address that only one PDF has was changed there, and the other PDF kept its own
+    assert "new.billing@example.test" in "".join(_text(client.post(
+        "/api/email-editor/apply", files={"pdf": ("one.pdf", pdfs["one.pdf"], "application/pdf")},
+        data={"mapping": json.dumps({BILLING: "new.billing@example.test"})}).content))
+    two = client.post("/api/email-editor/apply", files={"pdf": ("two.pdf", pdfs["two.pdf"], "application/pdf")},
+                      data={"mapping": json.dumps({SALES: "new.sales@example.test"})}).content
+    assert "shipping@distributor.example" in "".join(_text(two))
+
+
+def test_an_edit_for_an_address_the_pdf_does_not_have_leaves_it_unchanged():
+    # The page never sends one, but a stray request must not alter the file.
+    original = _po_pdf()
+    res = client.post("/api/email-editor/apply", files={"pdf": ("a.pdf", original, "application/pdf")},
+                      data={"mapping": json.dumps({"nobody@nowhere.example": "x@example.test"})})
+
+    assert res.status_code == 200
+    assert _text(res.content) == _text(original)
+    assert [e["address"] for e in email_edit.find_emails(res.content)] == [e["address"] for e in email_edit.find_emails(original)]
+
+
 TEMPLATES = Path(__file__).parent / "data" / "templates"
 
 
